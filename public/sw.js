@@ -1,7 +1,8 @@
 // Pipi's English Island — Offline PWA Service Worker (iPad Safari + GitHub Pages ready)
 
-const SHELL_CACHE = 'pipi-app-shell-v5';
+const SHELL_CACHE = 'pipi-app-shell-v6';
 const AUDIO_CACHE = 'pipi-audio-packs-v1';
+const CACHE_PREFIX = 'pipi-';
 
 const PRECACHE_URLS = [
   './',
@@ -28,8 +29,9 @@ self.addEventListener('activate', (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
+          // Strictly scope cache deletion to this app's prefix so sibling GitHub Pages apps are NEVER touched!
           keys
-            .filter((k) => k !== SHELL_CACHE && k !== AUDIO_CACHE)
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== SHELL_CACHE && k !== AUDIO_CACHE)
             .map((k) => caches.delete(k))
         )
       )

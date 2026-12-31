@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Plus, Play, Trash2, ArrowLeft, RotateCcw, Settings } from 'lucide-react';
+import { Plus, Play, ArrowLeft, Settings } from 'lucide-react';
 import { UserProfile } from '../store/useAppStore';
+import { getTotalCurriculumLevels } from '../data/curriculum';
 import { SceneBackdrop } from './SceneBackdrop';
 import { PipiMascot } from './PipiMascot';
 import { audioEngine } from '../engine/audioEngine';
@@ -9,8 +10,6 @@ interface ProfileSelectorProps {
   profiles: UserProfile[];
   onSelect: (profile: UserProfile) => void;
   onCreate: (name: string, avatar: string) => UserProfile;
-  onClearData: (id: string) => void;
-  onDelete: (id: string) => void;
   onOpenSettings: () => void;
 }
 
@@ -20,14 +19,13 @@ export const ProfileSelector: React.FC<ProfileSelectorProps> = ({
   profiles,
   onSelect,
   onCreate,
-  onClearData,
-  onDelete,
   onOpenSettings,
 }) => {
   const [creating, setCreating] = useState(profiles.length === 0);
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState(AVATARS[0]);
   const [error, setError] = useState('');
+  const totalLevels = getTotalCurriculumLevels();
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,42 +171,11 @@ export const ProfileSelector: React.FC<ProfileSelectorProps> = ({
                     <div className="flex items-center gap-3 rounded-full bg-[#FAF6EE] px-4 py-1 text-sm font-extrabold text-[#6E655B]">
                       <span>⭐ {p.data.stars}</span>
                       <span>·</span>
-                      <span>{doneLevels}/120 关</span>
+                      <span>
+                        {doneLevels}/{totalLevels} 关
+                      </span>
                     </div>
                   </button>
-
-                  {/* Clear specific user's cached progress & Delete user buttons */}
-                  <div className="absolute -top-2 -right-2 flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (window.confirm(`确定要清除「${p.name}」的学习进度与缓存数据（保留账号）吗？`)) {
-                          audioEngine.playClick();
-                          onClearData(p.id);
-                        }
-                      }}
-                      className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#FFF3E0] text-[#FB8C00] shadow hover:bg-[#FB8C00] hover:text-white"
-                      title="清除该用户学习进度/缓存"
-                    >
-                      <RotateCcw className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (window.confirm(`确定要彻底删除「${p.name}」及其所有缓存数据吗？`)) {
-                          audioEngine.playClick();
-                          onDelete(p.id);
-                          if (profiles.length <= 1) setCreating(true);
-                        }
-                      }}
-                      className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#FFEBEE] text-[#E57373] shadow hover:bg-[#EF5350] hover:text-white"
-                      title="删除该用户"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
                 </div>
               );
             })}
@@ -229,6 +196,10 @@ export const ProfileSelector: React.FC<ProfileSelectorProps> = ({
               </div>
               <span className="text-lg font-black">添加小朋友</span>
             </button>
+
+            <p className="mt-2 w-full text-center text-xs font-bold text-[#6E655B]">
+              本设备本地学习档案（不跨设备自动同步）· 清除进度、删除用户或导出备份请进入左上角「家长专区」操作
+            </p>
           </div>
         )}
       </div>

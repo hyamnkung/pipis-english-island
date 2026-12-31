@@ -27,7 +27,11 @@ export const ParentalGate: React.FC<ParentalGateProps> = ({ onPass, onCancel }) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6 backdrop-blur-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6 backdrop-blur-sm"
+    >
       <div className="relative w-full max-w-md rounded-[2rem] bg-white p-8 shadow-2xl animate-pop-in">
         <button
           type="button"

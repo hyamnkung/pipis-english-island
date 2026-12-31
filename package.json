@@ -6,6 +6,7 @@
   "description": "Pipi's English Island — iPad-first game-based English immersion & language-sense app for 4-5 year old kindergarteners",
   "scripts": {
     "dev": "vite",
+    "test": "node scripts/audit_release.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },

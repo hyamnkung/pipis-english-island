@@ -1,0 +1,138 @@
+import fs from 'fs';
+import path from 'path';
+import assert from 'assert';
+import {
+  ROOT_DIR,
+  loadCurriculumRuntime,
+  CORE_SYSTEM_PHRASES,
+  collectUnitPhrases,
+} from './curriculum_loader.mjs';
+
+const { curriculum, volumeGames } = loadCurriculumRuntime();
+const units = curriculum.CURRICULUM_UNITS;
+const audioDir = path.join(ROOT_DIR, 'public', 'audio');
+const manifest = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf-8'));
+const packs = JSON.parse(fs.readFileSync(path.join(audioDir, 'unit-packs.json'), 'utf-8'));
+const norm = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+let passed = 0;
+function check(name, fn) {
+  fn();
+  passed++;
+  console.log(`  ✓ ${name}`);
+}
+
+console.log("Running Pipi's English Island Product Release Audit...");
+
+check('24 units and 96 unique vocabulary items exist', () => {
+  assert.strictEqual(units.length, 24);
+  const words = units.flatMap((u) => u.words);
+  assert.strictEqual(words.length, 96);
+  assert.strictEqual(new Set(words.map((w) => w.word)).size, 96);
+});
+
+check('PlayMode semantics strictly match unit objects (never feed clothes/doctor/toys/birthday)', () => {
+  const byId = Object.fromEntries(units.map((u) => [u.id, u]));
+  assert.strictEqual(byId['u3-fruits'].playMode, 'feed');
+  assert.strictEqual(byId['u7-breakfast'].playMode, 'feed');
+  assert.strictEqual(byId['u8-clothes'].playMode, 'dress');
+  assert.strictEqual(byId['u17-birthday'].playMode, 'give');
+  assert.strictEqual(byId['u20-doctor'].playMode, 'care');
+  assert.strictEqual(byId['u10-toys'].playMode, 'sort');
+  assert.strictEqual(byId['u19-market'].playMode, 'sort');
+  const feedUnits = Array.from(units.filter((u) => u.playMode === 'feed').map((u) => u.id));
+  assert.deepStrictEqual(feedUnits, ['u3-fruits', 'u7-breakfast']);
+});
+
+check('Visual & dialogue semantics verified (doctor icon, Unit 1 fixed reply, Unit 3 plurals)', () => {
+  const byId = Object.fromEntries(units.map((u) => [u.id, u]));
+  const doctorItem = byId['u20-doctor'].words.find((w) => w.id === 'doctor');
+  assert.notStrictEqual(doctorItem.emoji, '🩺');
+  // Unit 1 comic reply stays "Hello, Pipi!" even when child picks "sun"
+  const sun = byId['u1-hello'].words.find((w) => w.id === 'sun');
+  assert.strictEqual(curriculum.getComicReplySentence(byId['u1-hello'], sun), 'Hello, Pipi!');
+  // Unit 3 uses natural English plurals
+  for (const w of byId['u3-fruits'].words) {
+    assert.match(curriculum.getApplySentence(byId['u3-fruits'], w), /I like (apples|bananas|oranges|strawberries)!/);
+  }
+});
+
+check('Zero nonsensical review prompts across all 24 units', () => {
+  const forbidden = [
+    /give me the (blue|red|yellow|green),/i,
+    /tap number (star|sun|moon)/i,
+    /put on the hello/i,
+    /put the baby in the box/i,
+    /who is bus/i,
+    /put the sleepy in the cart/i,
+  ];
+  for (const u of units) {
+    const rev = curriculum.getUnitReviewRound(u);
+    if (u.unitNumber === 1) {
+      assert.strictEqual(rev, null);
+      continue;
+    }
+    assert.ok(rev && rev.prompt && rev.target, `Unit ${u.unitNumber} missing review round`);
+    for (const pat of forbidden) {
+      assert.doesNotMatch(rev.prompt, pat, `Invalid review prompt in U${u.unitNumber}: ${rev.prompt}`);
+    }
+  }
+});
+
+check('Volume Play restricted to 8 semantically valid units with verified prompts', () => {
+  const eligible = units.filter((u) => volumeGames.getVolumeGameConfig(u) !== null);
+  assert.strictEqual(eligible.length, 8);
+  for (const u of eligible) {
+    const cfg = volumeGames.getVolumeGameConfig(u);
+    assert.doesNotMatch(cfg.loudPrompt, /giant snowy/i);
+    assert.doesNotMatch(cfg.softPraise, /sweet dreams, (eyes|cake)/i);
+  }
+});
+
+check('100% runtime audio coverage (0 missing prompts, reviews, errors, or radio segments)', () => {
+  const allRequired = new Set(CORE_SYSTEM_PHRASES);
+  for (const u of units) {
+    for (const p of collectUnitPhrases(u, curriculum, volumeGames)) {
+      allRequired.add(p);
+    }
+  }
+  const missingManifest = [];
+  const missingDisk = [];
+  for (const line of allRequired) {
+    const fname = manifest[norm(line)];
+    if (!fname) {
+      missingManifest.push(line);
+    } else if (!fs.existsSync(path.join(audioDir, fname))) {
+      missingDisk.push(fname);
+    }
+  }
+  assert.deepStrictEqual(missingManifest, [], `Missing manifest entries: ${missingManifest.slice(0, 5).join(' | ')}`);
+  assert.deepStrictEqual(missingDisk, [], `Missing MP3 files on disk: ${missingDisk.slice(0, 5).join(' | ')}`);
+
+  // Every required audio file is also included in at least one offline pack
+  const packFileSet = new Set(packs.flatMap((p) => p.files));
+  const missingInPacks = [];
+  for (const line of allRequired) {
+    const fname = manifest[norm(line)];
+    if (fname && !packFileSet.has(fname)) missingInPacks.push(line);
+  }
+  assert.deepStrictEqual(missingInPacks, [], `Files missing from unit-packs.json: ${missingInPacks.slice(0, 5).join(' | ')}`);
+});
+
+check('Service Worker strictly scopes cache deletion to pipi-* prefix', () => {
+  const sw = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf-8');
+  assert.match(sw, /startsWith\(CACHE_PREFIX\)/);
+  assert.match(sw, /CACHE_PREFIX\s*=\s*'pipi-'/);
+});
+
+check('Honest microphone & recording invariants preserved in source', () => {
+  const speechSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'engine', 'speechEngine.ts'), 'utf-8');
+  assert.match(speechSrc, /if \(!micActive && !asrActive\)/);
+  assert.match(speechSrc, /onMicError\?\.\(reason\)/);
+  const applySrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'games', 'ApplyGame.tsx'), 'utf-8');
+  assert.doesNotMatch(applySrc, /audioDataUrl:\s*null/);
+  const portalSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'ParentPortal.tsx'), 'utf-8');
+  assert.doesNotMatch(portalSrc, /已符合 Kids Category 儿童隐私合规/);
+});
+
+console.log(`\nALL ${passed} PRODUCT AUDIT CHECKS PASSED!`);

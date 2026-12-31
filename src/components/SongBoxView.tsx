@@ -17,12 +17,14 @@ export const SongBoxView: React.FC<SongBoxViewProps> = ({ onBack }) => {
   useEffect(() => {
     return () => {
       cancelRef.current = true;
+      audioEngine.suspendBgm(false);
       audioEngine.stopSpeech();
     };
   }, []);
 
   const stopSong = () => {
     cancelRef.current = true;
+    audioEngine.suspendBgm(false);
     audioEngine.stopSpeech();
     setPlayingLine(-1);
   };
@@ -31,11 +33,13 @@ export const SongBoxView: React.FC<SongBoxViewProps> = ({ onBack }) => {
     stopSong();
     setSelectedUnit(unit);
     cancelRef.current = false;
+    audioEngine.suspendBgm(true);
 
     const run = (idx: number) => {
       if (cancelRef.current) return;
       if (idx >= unit.chant.length) {
         setPlayingLine(-1);
+        audioEngine.suspendBgm(false);
         audioEngine.playSuccess();
         return;
       }

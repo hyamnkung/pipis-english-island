@@ -1,10 +1,14 @@
-// Child-Friendly Speech Recognition (ASR + Microphone Volume VAD Fallback + Real Voice Recording)
+// Honest Child Speech & Recording Engine
+// Strict truthfulness rule: NEVER emit onMicReady if mic/ASR failed; NEVER fake a recording!
+
+import { audioEngine } from './audioEngine';
 
 export interface SpeechListenOptions {
   targetWords: string[];
-  onMicReady?: () => void; // Fires the exact moment the microphone is open and listening!
+  onMicReady?: () => void; // Fires ONLY when real mic capture or SpeechRecognition is active!
+  onMicError?: (reason: 'denied' | 'unsupported') => void;
   onVolume?: (level: number) => void; // 0..1 normalized volume
-  onResult: (matched: boolean, transcript: string, heardVoice: boolean) => void;
+  onResult: (matched: boolean, transcript: string, heardVoice: boolean, usedAsr: boolean) => void;
   timeoutMs?: number;
 }
 
@@ -56,12 +60,20 @@ export class ChildSpeechSession {
     this.finished = false;
     this.peakVolume = 0;
     const timeoutMs = options.timeoutMs ?? 4500;
+    let micActive = false;
+    let asrActive = false;
 
-    // 1. Start microphone VAD level meter (for live visual waveform & fallback)
+    // Suspend BGM so the microphone never picks up our own background music
+    audioEngine.suspendBgm(true);
+
+    // 1. Start microphone VAD level meter (for live visual waveform & offline energy check)
     if (navigator.mediaDevices?.getUserMedia) {
       try {
         this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        micActive = true;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         this.audioCtx = new AudioCtx();
         const source = this.audioCtx.createMediaStreamSource(this.stream);
         const analyser = this.audioCtx.createAnalyser();
@@ -82,17 +94,18 @@ export class ChildSpeechSession {
         };
         tick();
       } catch {
-        // Mic permission denied or unavailable; fallback timer will still work smoothly
+        micActive = false;
       }
     }
 
-    if (this.finished) return;
-    // Notify UI that the microphone is now LIVE and user can speak!
-    options.onMicReady?.();
+    if (this.finished) {
+      this.cleanup();
+      return;
+    }
 
-    // 2. Start Web Speech API if available
+    // 2. Start Web Speech API ONLY if browser supports it and we are online (or on-device)
     const Ctor = getSpeechRecognitionCtor();
-    if (Ctor) {
+    if (Ctor && micActive) {
       try {
         this.recognition = new Ctor();
         this.recognition.lang = 'en-US';
@@ -111,41 +124,59 @@ export class ChildSpeechSession {
           }
           const combined = transcripts.join(' ');
           const matched = fuzzyMatchChildSpeech(combined, options.targetWords);
-          this.complete(options, matched, transcripts[0] || '', true);
+          this.complete(options, matched, transcripts[0] || '', true, true);
         };
 
         this.recognition.onerror = () => {
           if (this.finished) return;
-          // Fallback to VAD energy detection
+          // ASR unavailable (e.g. offline); report honest VAD voice-attempt state (matched=false!)
           const heard = this.peakVolume > 0.14;
-          this.complete(options, heard, '', heard);
+          this.complete(options, false, '', heard, false);
         };
 
         this.recognition.onend = () => {
           if (this.finished) return;
           const heard = this.peakVolume > 0.14;
-          this.complete(options, heard, '', heard);
+          this.complete(options, false, '', heard, false);
         };
 
         this.recognition.start();
+        asrActive = true;
       } catch {
-        // Fallback to timeout + VAD
+        asrActive = false;
       }
     }
+
+    // HONESTY CHECK: If microphone failed to open, NEVER fire onMicReady! Report explicit error.
+    if (!micActive && !asrActive) {
+      this.finished = true;
+      this.cleanup();
+      const reason = typeof navigator.mediaDevices?.getUserMedia === 'function' ? 'denied' : 'unsupported';
+      options.onMicError?.(reason);
+      return;
+    }
+
+    options.onMicReady?.();
 
     this.timeoutId = window.setTimeout(() => {
       if (!this.finished) {
         const heard = this.peakVolume > 0.12;
-        this.complete(options, heard, '', heard);
+        this.complete(options, false, '', heard, false);
       }
     }, timeoutMs);
   }
 
-  private complete(options: SpeechListenOptions, matched: boolean, transcript: string, heardVoice: boolean) {
+  private complete(
+    options: SpeechListenOptions,
+    matched: boolean,
+    transcript: string,
+    heardVoice: boolean,
+    usedAsr: boolean
+  ) {
     if (this.finished) return;
     this.finished = true;
     this.cleanup();
-    options.onResult(matched, transcript, heardVoice);
+    options.onResult(matched, transcript, heardVoice, usedAsr);
   }
 
   public stop() {
@@ -154,6 +185,7 @@ export class ChildSpeechSession {
   }
 
   private cleanup() {
+    audioEngine.suspendBgm(false);
     if (this.timeoutId !== null) {
       clearTimeout(this.timeoutId);
       this.timeoutId = null;
@@ -179,7 +211,12 @@ export class ChildSpeechSession {
   }
 }
 
-// Simple Voice Recorder for "Baby Voice Gallery / 宝贝原声馆" with live volume waveform!
+export interface RecorderStartResult {
+  ok: boolean;
+  reason?: 'denied' | 'unsupported';
+}
+
+// Honest Voice Recorder returning binary Blob for IndexedDB storage (never fakes a recording!)
 export class VoiceRecorder {
   private mediaRecorder: MediaRecorder | null = null;
   private stream: MediaStream | null = null;
@@ -188,10 +225,11 @@ export class VoiceRecorder {
   private chunks: Blob[] = [];
   private active = false;
 
-  public async start(onVolume?: (level: number) => void): Promise<boolean> {
+  public async start(onVolume?: (level: number) => void): Promise<RecorderStartResult> {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      return false;
+      return { ok: false, reason: 'unsupported' };
     }
+    audioEngine.suspendBgm(true);
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       this.chunks = [];
@@ -228,14 +266,14 @@ export class VoiceRecorder {
         if (e.data.size > 0) this.chunks.push(e.data);
       };
       this.mediaRecorder.start();
-      return true;
+      return { ok: true };
     } catch {
       this.cleanup();
-      return false;
+      return { ok: false, reason: 'denied' };
     }
   }
 
-  public stop(): Promise<string | null> {
+  public stopBlob(): Promise<Blob | null> {
     this.active = false;
     return new Promise((resolve) => {
       if (!this.mediaRecorder || this.mediaRecorder.state === 'inactive') {
@@ -243,21 +281,33 @@ export class VoiceRecorder {
         resolve(null);
         return;
       }
+      const mimeType = this.mediaRecorder.mimeType || 'audio/webm';
       this.mediaRecorder.onstop = () => {
-        const blob = new Blob(this.chunks, { type: this.mediaRecorder?.mimeType || 'audio/webm' });
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          this.cleanup();
-          resolve(typeof reader.result === 'string' ? reader.result : null);
-        };
-        reader.readAsDataURL(blob);
+        const blob =
+          this.chunks.length > 0 ? new Blob(this.chunks, { type: mimeType }) : null;
+        this.cleanup();
+        resolve(blob && blob.size > 0 ? blob : null);
       };
       this.mediaRecorder.stop();
     });
   }
 
+  public cancel() {
+    this.active = false;
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      this.mediaRecorder.onstop = null;
+      try {
+        this.mediaRecorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    this.cleanup();
+  }
+
   private cleanup() {
     this.active = false;
+    audioEngine.suspendBgm(false);
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

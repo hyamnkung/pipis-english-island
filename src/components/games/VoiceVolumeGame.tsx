@@ -1,33 +1,33 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Volume2 } from 'lucide-react';
+import { Volume2, Headphones } from 'lucide-react';
 import { CurriculumUnit } from '../../data/curriculum';
 import { getVolumeGameConfig } from '../../data/volumeGames';
+import { LearningEventKind } from '../../store/useAppStore';
 import { audioEngine } from '../../engine/audioEngine';
 import { PipiMascot } from '../PipiMascot';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { MicControl, MicPhase } from '../MicControl';
+import { VocabVisual } from '../VocabVisual';
 
 interface VoiceVolumeGameProps {
   unit: CurriculumUnit;
-  onWordSpoken: (word: string) => void;
+  onLogEvent: (word: string, kind: LearningEventKind) => void;
   onComplete: () => void;
 }
 
-// Template 7: Theme-Bound Voice Volume Playground (4 distinct visual mechanics across 24 units!)
-// 1. blanket: Tuck in & Wake up jump
-// 2. balloon: Gentle floating bubble & Giant inflating/popping balloon
-// 3. grow: Gentle magic sparkle sprinkle & Giant growing prize
-// 4. race: Quiet bridge tiptoe & Loud rainbow speed zoom
+// Template 7: Theme-Bound Voice Volume Playground (ONLY on semantically valid units!)
+// Uses frame-rate-independent delta time (dt) so 60Hz & 120Hz iPads behave identically,
+// and never counts non-mic demo taps as genuine spoken voice attempts.
 export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
   unit,
-  onWordSpoken,
+  onLogEvent,
   onComplete,
 }) => {
   const cfg = useMemo(() => getVolumeGameConfig(unit), [unit]);
   const [round, setRound] = useState<'quiet' | 'loud'>('quiet');
   const [micPhase, setMicPhase] = useState<MicPhase>('waiting');
-  const [micDenied, setMicDenied] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const [volume, setVolume] = useState(0);
   const [progress, setProgress] = useState(0);
   const [tooLoudWarn, setTooLoudWarn] = useState(false);
@@ -39,10 +39,11 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
   const progressRef = useRef(0);
+  const lastTsRef = useRef<number>(0);
 
-  const activeWord = round === 'quiet' ? cfg.softWord : cfg.loudWord;
-  const activePrompt = round === 'quiet' ? cfg.softPrompt : cfg.loudPrompt;
-  const activeGoal = round === 'quiet' ? cfg.softGoalLabel : cfg.loudGoalLabel;
+  const activeWord = cfg ? (round === 'quiet' ? cfg.softWord : cfg.loudWord) : unit.words[0];
+  const activePrompt = cfg ? (round === 'quiet' ? cfg.softPrompt : cfg.loudPrompt) : '';
+  const activeGoal = cfg ? (round === 'quiet' ? cfg.softGoalLabel : cfg.loudGoalLabel) : '';
 
   const spawnBurst = (x: number, y: number) => {
     const id = Date.now() + Math.random();
@@ -51,6 +52,7 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
   };
 
   const stopMic = () => {
+    audioEngine.suspendBgm(false);
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     if (streamRef.current) {
@@ -61,16 +63,20 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
-    setMicPhase('ready');
     setVolume(0);
     setTooLoudWarn(false);
   };
 
   useEffect(() => {
+    if (!cfg) {
+      onComplete();
+      return;
+    }
     setSolved(false);
     setProgress(0);
     progressRef.current = 0;
     setTooLoudWarn(false);
+    setMicError(null);
     setMicPhase('waiting');
     audioEngine.speak(activePrompt, {
       onEnd: () => setMicPhase('ready'),
@@ -79,10 +85,13 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       stopMic();
       audioEngine.stopSpeech();
     };
-  }, [round, activePrompt]);
+  }, [round, activePrompt, cfg, onComplete]);
 
-  const handleSuccess = () => {
+  if (!cfg) return null;
+
+  const handleSuccess = (usedRealMic: boolean) => {
     stopMic();
+    setMicPhase('waiting');
     setProgress(100);
     setSolved(true);
     spawnBurst(55, 45);
@@ -90,7 +99,8 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       audioEngine.playPop();
     }
     audioEngine.playMagicSparkle();
-    onWordSpoken(activeWord.word);
+    // Truthful logging: real mic -> voice_attempt; non-mic listen mode -> heard!
+    onLogEvent(activeWord.word, usedRealMic ? 'voice_attempt' : 'heard');
 
     if (round === 'quiet') {
       audioEngine.speak(cfg.softPraise, {
@@ -104,37 +114,21 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
     }
   };
 
-  const handleFallbackTap = () => {
-    audioEngine.unlock();
-    audioEngine.playPop();
-    const next = Math.min(100, progressRef.current + 36);
-    progressRef.current = next;
-    setProgress(next);
-    setVolume(round === 'quiet' ? 0.22 : 0.78);
-    setTimeout(() => setVolume(0), 260);
-    if (next >= 100) {
-      handleSuccess();
-    }
-  };
-
   const handleMicAction = async () => {
-    if (solved || micPhase === 'starting') return;
-    if (micDenied || listening) {
-      handleFallbackTap();
-      return;
-    }
+    if (solved || micPhase === 'starting' || listening) return;
 
     audioEngine.unlock();
     audioEngine.stopSpeech();
+    setMicError(null);
     setMicPhase('starting');
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setMicDenied(true);
-      setMicPhase('ready');
-      handleFallbackTap();
+      setMicPhase('error');
+      setMicError('当前设备不支持麦克风，请点击「无麦克风体验」继续。');
       return;
     }
 
+    audioEngine.suspendBgm(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
@@ -150,42 +144,48 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       const data = new Uint8Array(analyser.frequencyBinCount);
       setMicPhase('listening');
       audioEngine.playMicReadyDing();
+      lastTsRef.current = performance.now();
 
-      const tick = () => {
+      const tick = (now: number) => {
+        const dtSec = Math.min(0.1, Math.max(0.004, (now - lastTsRef.current) / 1000));
+        lastTsRef.current = now;
+
         analyser.getByteFrequencyData(data);
         let sum = 0;
         for (let i = 0; i < data.length; i++) sum += data[i];
         const lvl = Math.min(1, (sum / data.length / 95) * 2.1);
         setVolume(lvl);
 
+        // Frame-rate independent rates: ~1.5s of soft whisper or ~0.85s of loud voice
         if (round === 'quiet') {
           if (lvl >= 0.52) {
             setTooLoudWarn(true);
           } else {
             setTooLoudWarn(false);
             if (lvl >= 0.03) {
-              progressRef.current = Math.min(100, progressRef.current + 2.4);
+              progressRef.current = Math.min(100, progressRef.current + 66 * dtSec);
               setProgress(Math.round(progressRef.current));
             }
           }
         } else {
           setTooLoudWarn(false);
           if (lvl >= 0.28) {
-            progressRef.current = Math.min(100, progressRef.current + 4.8);
+            progressRef.current = Math.min(100, progressRef.current + 120 * dtSec);
             setProgress(Math.round(progressRef.current));
           }
         }
 
         if (progressRef.current >= 100) {
-          handleSuccess();
+          handleSuccess(true);
           return;
         }
         rafRef.current = requestAnimationFrame(tick);
       };
-      tick();
+      rafRef.current = requestAnimationFrame(tick);
     } catch {
-      setMicDenied(true);
-      handleFallbackTap();
+      stopMic();
+      setMicPhase('error');
+      setMicError('未获得麦克风权限。请在设置中允许麦克风后重试，或点击「无麦克风体验」。');
     }
   };
 
@@ -359,7 +359,7 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
 
       {/* Top Unit-Specific Visual Goal Banner */}
       <div className="relative z-10 flex items-center gap-3 rounded-full border-4 border-white bg-white/95 px-6 py-2 shadow-lg">
-        <span className="text-3xl">{activeWord.emoji}</span>
+        <VocabVisual item={activeWord} className="text-3xl" />
         <span className="text-xl font-black text-[#3E3A35]">{activeGoal}</span>
         <button
           type="button"
@@ -424,29 +424,37 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
         </div>
       </div>
 
-      {/* Bottom: Unified Crystal-Clear Microphone Control */}
-      <div className="relative z-10 pb-1">
+      {/* Bottom: Honest MicControl + Explicit Non-Mic Demo Mode */}
+      <div className="relative z-10 flex items-end gap-4 pb-1">
         <MicControl
           phase={micPhase}
           volume={volume}
+          errorMessage={micError}
           accentColor={round === 'quiet' ? '#7986CB' : '#FF7043'}
           readyLabel={
-            micDenied
-              ? round === 'quiet'
-                ? `Tap Softly “${activeWord.word}”`
-                : `Tap Loudly “${activeWord.word}!”`
-              : round === 'quiet'
-              ? `Tap & Whisper “${activeWord.word}”`
-              : `Tap & Shout “${activeWord.word}!”`
+            round === 'quiet'
+              ? `轻声说 “${activeWord.word}”`
+              : `大声喊 “${activeWord.word}!”`
           }
           listeningLabel={
             round === 'quiet'
-              ? `MIC ON! Whisper “${activeWord.word}”`
-              : `MIC ON! Shout “${activeWord.word}!”`
+              ? `请轻声说 “${activeWord.word}”`
+              : `请大声喊 “${activeWord.word}!”`
           }
           disabled={solved}
           onPress={handleMicAction}
         />
+
+        <button
+          type="button"
+          onClick={() => handleSuccess(false)}
+          disabled={solved}
+          className="jelly-btn mb-2 flex h-14 items-center gap-1.5 rounded-full border-4 border-white bg-white/95 px-4 text-sm font-black text-[#5C544B] shadow-lg"
+          title="不使用麦克风直接体验"
+        >
+          <Headphones className="h-5 w-5 text-[#4FC3F7]" />
+          <span>无麦克风体验</span>
+        </button>
       </div>
     </div>
   );

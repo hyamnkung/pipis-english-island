@@ -6,6 +6,7 @@ import { PipiMascot, PipiMood } from '../PipiMascot';
 import { SingingBluebird } from '../SingingBluebird';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
+import { VocabVisual } from '../VocabVisual';
 
 interface ImmerseGameProps {
   unit: CurriculumUnit;
@@ -75,6 +76,7 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
     return () => {
       chantCancelRef.current = true;
       if (hintTimerRef.current !== null) clearTimeout(hintTimerRef.current);
+      audioEngine.suspendBgm(false);
       audioEngine.stopSpeech();
     };
   }, [unit]);
@@ -148,12 +150,15 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
     chantCancelRef.current = false;
     setChantDone(false);
     setPipiMood('cheering');
+    // Pause BGM completely during the chant so rhythm and pronunciation are crystal clear
+    audioEngine.suspendBgm(true);
 
     const speakLine = (idx: number) => {
       if (chantCancelRef.current) return;
       if (idx >= unit.chant.length) {
         setChantLineIdx(-1);
         setChantDone(true);
+        audioEngine.suspendBgm(false);
         audioEngine.playFanfare();
         spawnBurst(50, 45);
         return;
@@ -227,11 +232,11 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
                   }`}
                 >
                   <div
-                    className={`flex h-28 w-28 items-center justify-center rounded-full border-6 border-white text-6xl shadow-xl ${
+                    className={`flex h-28 w-28 items-center justify-center rounded-full border-6 border-white shadow-xl ${
                       dancing ? 'bg-[#FFF9C4] ring-6 ring-[#FFD54F]' : 'bg-white/95'
                     }`}
                   >
-                    {w.emoji}
+                    <VocabVisual item={w} className="text-6xl" />
                   </div>
                   <div
                     className="mt-2 h-4 w-20 rounded-full opacity-40"
@@ -346,7 +351,7 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
               spotlightBounce ? 'scale-115' : ''
             }`}
           >
-            <span className="text-[5.5rem] leading-none drop-shadow">{spotlightItem.emoji}</span>
+            <VocabVisual item={spotlightItem} className="text-[5.5rem]" />
             <span
               className="mt-2 rounded-full px-5 py-1 text-2xl font-black tracking-wide"
               style={{ color: spotlightItem.color, backgroundColor: `${spotlightItem.color}20` }}
@@ -382,12 +387,14 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
                 style={{ backgroundColor: isRevealed ? '#FFFFFF' : spot.bg }}
               >
                 {isRevealed ? (
-                  <span className="text-6xl animate-pop-in">{item.emoji}</span>
+                  <span className="animate-pop-in">
+                    <VocabVisual item={item} className="text-6xl" />
+                  </span>
                 ) : (
                   <>
                     {/* Peeking corner clue of the hidden object behind the bush/basket! */}
-                    <span className="pointer-events-none absolute -top-4 left-3 rotate-[-18deg] text-4xl opacity-90">
-                      {item.emoji}
+                    <span className="pointer-events-none absolute -top-4 left-3 rotate-[-18deg] opacity-90">
+                      <VocabVisual item={item} className="text-4xl" />
                     </span>
                     <span className="relative z-10 text-6xl drop-shadow">{spot.emoji}</span>
                     {isGuidedNext && (

@@ -9,6 +9,7 @@ class AudioEngine {
   private bgmReverbSend: GainNode | null = null;
   private bgmTimer: number | null = null;
   private bgmEnabled = true;
+  private bgmSuspended = false; // Completely pauses BGM during mic capture or chants/songs
   private sfxEnabled = true;
   private bgmScene: BgmScene = 'island';
   private trackIndex = 0;
@@ -222,10 +223,19 @@ class AudioEngine {
     this.sfxEnabled = enabled;
   }
 
+  // Completely pause BGM during mic listening/recording or songs so English audio never competes
+  public suspendBgm(suspended: boolean) {
+    this.bgmSuspended = suspended;
+    if (!this.ctx || !this.bgmGain) return;
+    const now = this.ctx.currentTime;
+    this.bgmGain.gain.cancelScheduledValues(now);
+    this.bgmGain.gain.setTargetAtTime(suspended ? 0.0001 : this.isSpeaking ? 0.05 : 0.22, now, 0.06);
+  }
+
   private duckBgm(duck: boolean) {
     if (!this.ctx || !this.bgmGain) return;
     const now = this.ctx.currentTime;
-    const target = duck ? 0.05 : 0.22;
+    const target = this.bgmSuspended ? 0.0001 : duck ? 0.05 : 0.22;
     this.bgmGain.gain.cancelScheduledValues(now);
     this.bgmGain.gain.setTargetAtTime(target, now, 0.12);
   }
@@ -551,7 +561,7 @@ class AudioEngine {
     ];
 
     this.bgmTimer = window.setInterval(() => {
-      if (!this.bgmEnabled || !this.ctx || !this.bgmGain) return;
+      if (!this.bgmEnabled || this.bgmSuspended || !this.ctx || !this.bgmGain) return;
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
         return;
@@ -804,11 +814,56 @@ class AudioEngine {
     }
   }
 
-  public speak(text: string, options?: { rate?: number; pitch?: number; onEnd?: () => void }) {
-    this.unlock();
+  // Play multiple verified phrases in sequence (ensures 100% offline MP3 cache hits for errors & radio!)
+  public speakSequence(
+    texts: string[],
+    options?: { rate?: number; pitch?: number; gapMs?: number; onEnd?: () => void }
+  ) {
+    const clean = texts.filter((t) => t && t.trim().length > 0);
+    if (clean.length === 0) {
+      options?.onEnd?.();
+      return;
+    }
+    const seqToken = ++this.speakToken;
+    const gap = options?.gapMs ?? 180;
 
-    // Increment token so any previous in-flight MP3, fetch, or TTS callback is immediately invalidated
+    const runStep = (idx: number) => {
+      if (idx >= clean.length) {
+        options?.onEnd?.();
+        return;
+      }
+      // Restore expected token check by advancing via internal call
+      this.speakInternal(clean[idx], seqToken, {
+        rate: options?.rate,
+        pitch: options?.pitch,
+        onEnd: () => {
+          if (this.speakToken !== seqToken) return;
+          if (idx + 1 >= clean.length) {
+            options?.onEnd?.();
+          } else {
+            this.speakTimer = window.setTimeout(() => {
+              this.speakTimer = null;
+              if (this.speakToken !== seqToken) return;
+              runStep(idx + 1);
+            }, gap);
+          }
+        },
+      });
+    };
+    runStep(0);
+  }
+
+  public speak(text: string, options?: { rate?: number; pitch?: number; onEnd?: () => void }) {
     const token = ++this.speakToken;
+    this.speakInternal(text, token, options);
+  }
+
+  private speakInternal(
+    text: string,
+    token: number,
+    options?: { rate?: number; pitch?: number; onEnd?: () => void }
+  ) {
+    this.unlock();
 
     if (this.speakTimer !== null) {
       clearTimeout(this.speakTimer);

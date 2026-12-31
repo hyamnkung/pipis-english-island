@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { CURRICULUM_UNITS, CurriculumUnit, LevelType } from './data/curriculum';
+import { CurriculumUnit, LevelType, getUnitLevels } from './data/curriculum';
 import { useAppStore } from './store/useAppStore';
 import { audioEngine } from './engine/audioEngine';
 import { HomeMap } from './components/HomeMap';
@@ -29,7 +29,6 @@ type ScreenState =
   | { view: 'songbox' }
   | { view: 'parent' };
 
-const LEVEL_ORDER: LevelType[] = ['immerse', 'play', 'speak', 'volume', 'apply'];
 const LEVEL_NAMES: Record<LevelType, string> = {
   immerse: 'Story & Song',
   play: 'Play & Find',
@@ -43,19 +42,23 @@ export function App() {
     profiles,
     activeProfile,
     state,
+    storageError,
     createProfile,
     selectProfile,
     deleteProfile,
     clearProfileData,
     logoutProfile,
+    setLastVisited,
     completeLevel,
-    recordWordExposure,
+    logLearningEvent,
     addLearningMinutes,
     addVoiceRecording,
     placeOrMoveSticker,
     removeSticker,
     updateSettings,
     resetProgress,
+    exportBackupJson,
+    importBackupJson,
   } = useAppStore();
 
   const [screen, setScreen] = useState<ScreenState>({ view: 'splash' });
@@ -133,6 +136,11 @@ export function App() {
     }
   };
 
+  const handleStartLevel = (unit: CurriculumUnit, level: LevelType) => {
+    setLastVisited(unit.id, level);
+    setScreen({ view: 'game', unit, level });
+  };
+
   const handleFinishLevel = (unit: CurriculumUnit, level: LevelType) => {
     const unlockedReward = level === 'apply';
     completeLevel(unit.id, level, unlockedReward ? unit.reward.id : undefined);
@@ -140,24 +148,34 @@ export function App() {
   };
 
   const handleCelebrationContinue = (unit: CurriculumUnit, level: LevelType) => {
-    const idx = LEVEL_ORDER.indexOf(level);
-    if (idx >= 0 && idx < LEVEL_ORDER.length - 1) {
-      setScreen({ view: 'game', unit, level: LEVEL_ORDER[idx + 1] });
+    const order = getUnitLevels(unit);
+    const idx = order.indexOf(level);
+    if (idx >= 0 && idx < order.length - 1) {
+      handleStartLevel(unit, order[idx + 1]);
     } else {
       setScreen({ view: 'map' });
     }
   };
 
   return (
-    <div className="storybook-paper relative h-[100dvh] w-[100vw] overflow-hidden">
+    <div
+      className={`storybook-paper relative h-[100dvh] w-[100vw] overflow-hidden ${
+        state.settings.reducedMotion ? 'reduced-motion' : ''
+      }`}
+    >
+      {/* Explicit Local Storage Error Banner (Never Silently Drop Progress!) */}
+      {storageError && (
+        <div className="fixed top-2 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#D32F2F] px-5 py-2 text-xs font-black text-white shadow-xl">
+          ⚠️ {storageError}
+        </div>
+      )}
+
       {/* Startup User Profile Selector (First-time create OR Choose learner to continue!) */}
       {(screen.view === 'splash' || !activeProfile) && (
         <ProfileSelector
           profiles={profiles}
           onSelect={(p) => handleEnterWithProfile(p)}
           onCreate={(name, avatar) => createProfile(name, avatar)}
-          onClearData={(id) => clearProfileData(id)}
-          onDelete={(id) => deleteProfile(id)}
           onOpenSettings={() => setShowSettingsModal(true)}
         />
       )}
@@ -168,12 +186,14 @@ export function App() {
           profileName={activeProfile.name}
           profileAvatar={activeProfile.avatar}
           completedLevels={state.completedLevels}
+          lastVisited={state.lastVisited}
           stars={state.stars}
           unlockedRewardsCount={state.unlockedRewards.length}
           bgmEnabled={state.settings.bgmEnabled}
           demoUnlockAll={state.settings.demoUnlockAll}
           onToggleBgm={() => updateSettings({ bgmEnabled: !state.settings.bgmEnabled })}
           onSelectUnit={(unit) => setScreen({ view: 'unit', unit })}
+          onContinueToday={(unit, level) => handleStartLevel(unit, level)}
           onOpenTreehouse={() => setScreen({ view: 'treehouse' })}
           onOpenSongBox={() => setScreen({ view: 'songbox' })}
           onOpenParentGate={() => setShowParentGate(true)}
@@ -182,13 +202,13 @@ export function App() {
         />
       )}
 
-      {/* Unit 4-Level Bubble Path */}
+      {/* Unit Bubble Path */}
       {screen.view === 'unit' && (
         <UnitPathView
           unit={screen.unit}
           completedLevels={state.completedLevels[screen.unit.id] || []}
           onBack={() => setScreen({ view: 'map' })}
-          onStartLevel={(level) => setScreen({ view: 'game', unit: screen.unit, level })}
+          onStartLevel={(level) => handleStartLevel(screen.unit, level)}
         />
       )}
 
@@ -217,35 +237,43 @@ export function App() {
           {screen.level === 'immerse' && (
             <ImmerseGame
               unit={screen.unit}
-              onWordExposure={(w) => recordWordExposure(w, false)}
+              onWordExposure={(w) => logLearningEvent(screen.unit.id, 'immerse', w, 'heard')}
               onComplete={() => handleFinishLevel(screen.unit, 'immerse')}
             />
           )}
           {screen.level === 'play' && (
             <PlayGame
               unit={screen.unit}
-              onWordExposure={(w) => recordWordExposure(w, false)}
+              wordMastery={state.wordMastery}
+              onWordIdentified={(w, independent) =>
+                logLearningEvent(
+                  screen.unit.id,
+                  'play',
+                  w,
+                  independent ? 'identified_independent' : 'identified_with_hint'
+                )
+              }
               onComplete={() => handleFinishLevel(screen.unit, 'play')}
             />
           )}
           {screen.level === 'speak' && (
             <SpeakGame
               unit={screen.unit}
-              onWordSpoken={(w) => recordWordExposure(w, true)}
+              onLogEvent={(w, kind) => logLearningEvent(screen.unit.id, 'speak', w, kind)}
               onComplete={() => handleFinishLevel(screen.unit, 'speak')}
             />
           )}
           {screen.level === 'volume' && (
             <VoiceVolumeGame
               unit={screen.unit}
-              onWordSpoken={(w) => recordWordExposure(w, true)}
+              onLogEvent={(w, kind) => logLearningEvent(screen.unit.id, 'volume', w, kind)}
               onComplete={() => handleFinishLevel(screen.unit, 'volume')}
             />
           )}
           {screen.level === 'apply' && (
             <ApplyGame
               unit={screen.unit}
-              onWordSpoken={(w) => recordWordExposure(w, true)}
+              onLogEvent={(w, kind) => logLearningEvent(screen.unit.id, 'apply', w, kind)}
               onSaveRecording={addVoiceRecording}
               onComplete={() => handleFinishLevel(screen.unit, 'apply')}
             />
@@ -298,6 +326,8 @@ export function App() {
               setScreen({ view: 'splash' });
             }
           }}
+          onExportBackup={exportBackupJson}
+          onImportBackup={importBackupJson}
           onTriggerSleepPreview={() => {
             setScreen({ view: 'map' });
             setShowSleepOverlay(true);

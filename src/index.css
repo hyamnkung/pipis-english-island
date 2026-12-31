@@ -216,6 +216,30 @@ body,
   animation: antennaSpin 0.8s ease-in-out infinite;
 }
 
+/* Respect system reduced-motion preference & parent app toggle for calmer focus */
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .animate-breathe,
+  .animate-cloud,
+  .animate-bubble,
+  .animate-tail-wag,
+  .animate-ear-twitch,
+  .animate-spin-slow {
+    animation: none !important;
+  }
+}
+
+.reduced-motion .animate-float,
+.reduced-motion .animate-breathe,
+.reduced-motion .animate-cloud,
+.reduced-motion .animate-bubble,
+.reduced-motion .animate-tail-wag,
+.reduced-motion .animate-ear-twitch,
+.reduced-motion .animate-spin-slow,
+.reduced-motion .animate-wiggle-hint {
+  animation: none !important;
+}
+
 /* Custom horizontal map scrollbar hidden for clean iPad feel */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

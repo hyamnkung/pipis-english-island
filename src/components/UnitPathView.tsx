@@ -1,10 +1,11 @@
 import React from 'react';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
-import { CurriculumUnit, LevelType } from '../data/curriculum';
+import { CurriculumUnit, LevelType, getUnitLevels } from '../data/curriculum';
 import { getVolumeGameConfig } from '../data/volumeGames';
 import { audioEngine } from '../engine/audioEngine';
 import { PipiMascot } from './PipiMascot';
 import { SceneBackdrop } from './SceneBackdrop';
+import { VocabVisual } from './VocabVisual';
 
 interface UnitPathViewProps {
   unit: CurriculumUnit;
@@ -13,18 +14,13 @@ interface UnitPathViewProps {
   onStartLevel: (level: LevelType) => void;
 }
 
-const LEVEL_META: {
-  type: LevelType;
-  num: string;
-  emoji: string;
-  color: string;
-}[] = [
-  { type: 'immerse', num: '1', emoji: '📖', color: '#FF8A65' },
-  { type: 'play', num: '2', emoji: '🐻', color: '#4FC3F7' },
-  { type: 'speak', num: '3', emoji: '🎤', color: '#F06292' },
-  { type: 'volume', num: '4', emoji: '🔊', color: '#BA68C8' },
-  { type: 'apply', num: '5', emoji: '🎬', color: '#81C784' },
-];
+const LEVEL_STYLES: Record<LevelType, { emoji: string; color: string }> = {
+  immerse: { emoji: '📖', color: '#FF8A65' },
+  play: { emoji: '🐻', color: '#4FC3F7' },
+  speak: { emoji: '🎤', color: '#F06292' },
+  volume: { emoji: '🌙', color: '#BA68C8' },
+  apply: { emoji: '🎬', color: '#81C784' },
+};
 
 export const UnitPathView: React.FC<UnitPathViewProps> = ({
   unit,
@@ -33,9 +29,13 @@ export const UnitPathView: React.FC<UnitPathViewProps> = ({
   onStartLevel,
 }) => {
   const volCfg = getVolumeGameConfig(unit);
-  const levelItems = LEVEL_META.map((l) =>
-    l.type === 'volume' ? { ...l, emoji: volCfg.badgeEmoji } : l
-  );
+  const unitLevels = getUnitLevels(unit);
+  const levelItems = unitLevels.map((type, idx) => ({
+    type,
+    num: String(idx + 1),
+    emoji: type === 'volume' && volCfg ? volCfg.badgeEmoji : LEVEL_STYLES[type].emoji,
+    color: LEVEL_STYLES[type].color,
+  }));
   const nextRecommended =
     levelItems.find((l) => !completedLevels.includes(l.type))?.type || 'immerse';
 
@@ -114,7 +114,7 @@ export const UnitPathView: React.FC<UnitPathViewProps> = ({
                     {lvl.num}
                   </span>
                 </button>
-                {idx < LEVEL_META.length - 1 && (
+                {idx < levelItems.length - 1 && (
                   <div className="hidden text-3xl font-black text-white drop-shadow md:block">•••</div>
                 )}
               </React.Fragment>
@@ -133,10 +133,10 @@ export const UnitPathView: React.FC<UnitPathViewProps> = ({
               audioEngine.playPop();
               audioEngine.speak(w.word);
             }}
-            className="jelly-btn flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-white/90 text-3xl shadow-md"
+            className="jelly-btn flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-white/90 shadow-md"
             aria-label={w.word}
           >
-            {w.emoji}
+            <VocabVisual item={w} className="text-3xl" />
           </button>
         ))}
       </div>

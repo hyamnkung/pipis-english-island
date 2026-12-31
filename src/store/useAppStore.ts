@@ -1,13 +1,43 @@
 import { useState, useEffect, useCallback } from 'react';
 import { LevelType } from '../data/curriculum';
+import { deleteRecordingBlobs } from '../engine/mediaDb';
+
+export type LearningEventKind =
+  | 'heard'
+  | 'identified_independent'
+  | 'identified_with_hint'
+  | 'voice_attempt'
+  | 'voice_recognized'
+  | 'rhythm_clap'
+  | 'recording_saved';
+
+export interface LearningEvent {
+  ts: number; // Unix timestamp ms
+  unitId: string;
+  level: LevelType;
+  word: string;
+  kind: LearningEventKind;
+}
+
+export interface SceneItemSnapshot {
+  id: string;
+  emoji: string;
+  word: string;
+  x: number;
+  y: number;
+}
 
 export interface VoiceRecordingItem {
   id: string;
   unitId: string;
   unitTitle: string;
+  panel1Question?: string;
   sentence: string;
   emoji: string;
-  audioDataUrl: string | null;
+  hasAudio: boolean;
+  audioBlobKey?: string; // Stored as binary Blob in IndexedDB
+  audioDataUrl?: string | null; // Legacy fallback only
+  sceneItems?: SceneItemSnapshot[]; // Preserves child's full custom scene layout!
   createdAt: string;
 }
 
@@ -23,19 +53,22 @@ export interface PlacedSticker {
 export interface AppSettings {
   bgmEnabled: boolean;
   sfxEnabled: boolean;
+  reducedMotion: boolean;
   voiceStyle: 'child' | 'teacher';
   preferredVoiceName: string; // 'auto' or specific SpeechSynthesisVoice.name
   sessionLimitMinutes: 10 | 15 | 20;
   eyeCareEnabled: boolean;
-  demoUnlockAll: boolean; // Allows previewing all 24 units easily
+  demoUnlockAll: boolean;
 }
 
 export interface PersistedState {
-  completedLevels: Record<string, LevelType[]>; // unitId -> completed level types
+  completedLevels: Record<string, LevelType[]>;
+  lastVisited?: { unitId: string; level: LevelType };
   stars: number;
-  wordMastery: Record<string, number>; // word -> exposure/success count
-  speakCount: number;
+  wordMastery: Record<string, number>; // word -> exposure count
+  speakCount: number; // Honest count: ONLY genuine voice attempts / recognized speech / real recordings!
   totalMinutes: number;
+  learningEvents: LearningEvent[];
   unlockedRewards: string[];
   placedStickers: PlacedSticker[];
   recordings: VoiceRecordingItem[];
@@ -58,18 +91,24 @@ const LEGACY_STORAGE_KEY = 'pipis_english_island_v1';
 const STORAGE_KEY = 'pipis_english_island_profiles_v2';
 
 function createFreshState(): PersistedState {
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   return {
     completedLevels: {},
+    lastVisited: undefined,
     stars: 0,
     wordMastery: {},
     speakCount: 0,
     totalMinutes: 0,
+    learningEvents: [],
     unlockedRewards: ['rew-sun-flag'],
     placedStickers: [],
     recordings: [],
     settings: {
       bgmEnabled: true,
       sfxEnabled: true,
+      reducedMotion: Boolean(prefersReduced),
       voiceStyle: 'child',
       preferredVoiceName: 'auto',
       sessionLimitMinutes: 15,
@@ -81,26 +120,48 @@ function createFreshState(): PersistedState {
 
 const FALLBACK_STATE = createFreshState();
 
+function normalizeRecording(rec: Partial<VoiceRecordingItem>): VoiceRecordingItem {
+  return {
+    id: rec.id || `rec-${Date.now()}`,
+    unitId: rec.unitId || 'u1-hello',
+    unitTitle: rec.unitTitle || '',
+    panel1Question: rec.panel1Question,
+    sentence: rec.sentence || '',
+    emoji: rec.emoji || '⭐',
+    hasAudio: Boolean(rec.hasAudio ?? (rec.audioBlobKey || rec.audioDataUrl)),
+    audioBlobKey: rec.audioBlobKey,
+    audioDataUrl: rec.audioDataUrl ?? null,
+    sceneItems: rec.sceneItems,
+    createdAt: rec.createdAt || '',
+  };
+}
+
 function loadProfilesStore(): MultiProfileStore {
   try {
-    // Automatically purge legacy test cache data
     if (localStorage.getItem(LEGACY_STORAGE_KEY)) {
       localStorage.removeItem(LEGACY_STORAGE_KEY);
     }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { profiles: [] };
     const parsed = JSON.parse(raw) as Partial<MultiProfileStore>;
-    const profiles = (parsed.profiles || []).map((p) => ({
-      ...p,
-      data: {
-        ...createFreshState(),
-        ...(p.data || {}),
-        settings: {
-          ...createFreshState().settings,
-          ...(p.data?.settings || {}),
+    const profiles = (parsed.profiles || []).map((p) => {
+      const fresh = createFreshState();
+      return {
+        ...p,
+        data: {
+          ...fresh,
+          ...(p.data || {}),
+          learningEvents: Array.isArray(p.data?.learningEvents) ? p.data.learningEvents : [],
+          recordings: Array.isArray(p.data?.recordings)
+            ? p.data.recordings.map(normalizeRecording)
+            : [],
+          settings: {
+            ...fresh.settings,
+            ...(p.data?.settings || {}),
+          },
         },
-      },
-    }));
+      };
+    });
     return { profiles };
   } catch {
     return { profiles: [] };
@@ -109,24 +170,15 @@ function loadProfilesStore(): MultiProfileStore {
 
 export function useAppStore() {
   const [store, setStore] = useState<MultiProfileStore>(loadProfilesStore);
-  // Always start with activeProfileId = null so every launch prompts user selection!
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      setStorageError(null);
     } catch {
-      try {
-        const trimmed: MultiProfileStore = {
-          profiles: store.profiles.map((p) => ({
-            ...p,
-            data: { ...p.data, recordings: p.data.recordings.slice(0, 6) },
-          })),
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-      } catch {
-        // ignore quota errors
-      }
+      setStorageError('本地存储空间已满，部分进度未能保存。请在家长专区导出备份或清理旧作品。');
     }
   }, [store]);
 
@@ -164,9 +216,16 @@ export function useAppStore() {
 
   const deleteProfile = useCallback(
     (id: string) => {
-      setStore((prev) => ({
-        profiles: prev.profiles.filter((p) => p.id !== id),
-      }));
+      setStore((prev) => {
+        const victim = prev.profiles.find((p) => p.id === id);
+        if (victim) {
+          const keys = victim.data.recordings
+            .map((r) => r.audioBlobKey)
+            .filter((k): k is string => Boolean(k));
+          void deleteRecordingBlobs(keys);
+        }
+        return { profiles: prev.profiles.filter((p) => p.id !== id) };
+      });
       if (activeProfileId === id) {
         setActiveProfileId(null);
       }
@@ -175,16 +234,35 @@ export function useAppStore() {
   );
 
   const clearProfileData = useCallback((id: string) => {
-    setStore((prev) => ({
-      profiles: prev.profiles.map((p) =>
-        p.id === id ? { ...p, data: createFreshState() } : p
-      ),
-    }));
+    setStore((prev) => {
+      const target = prev.profiles.find((p) => p.id === id);
+      if (target) {
+        const keys = target.data.recordings
+          .map((r) => r.audioBlobKey)
+          .filter((k): k is string => Boolean(k));
+        void deleteRecordingBlobs(keys);
+      }
+      return {
+        profiles: prev.profiles.map((p) =>
+          p.id === id ? { ...p, data: createFreshState() } : p
+        ),
+      };
+    });
   }, []);
 
   const logoutProfile = useCallback(() => {
     setActiveProfileId(null);
   }, []);
+
+  const setLastVisited = useCallback(
+    (unitId: string, level: LevelType) => {
+      updateActiveData((prev) => ({
+        ...prev,
+        lastVisited: { unitId, level },
+      }));
+    },
+    [updateActiveData]
+  );
 
   const completeLevel = useCallback(
     (unitId: string, level: LevelType, rewardId?: string) => {
@@ -209,15 +287,22 @@ export function useAppStore() {
     [updateActiveData]
   );
 
-  const recordWordExposure = useCallback(
-    (word: string, isSpoken = false) => {
+  // Honest event-based learning logger: separates listening, independent ID, hinted ID, rhythm, and real voice!
+  const logLearningEvent = useCallback(
+    (unitId: string, level: LevelType, word: string, kind: LearningEventKind) => {
+      const isGenuineSpeech =
+        kind === 'voice_attempt' || kind === 'voice_recognized' || kind === 'recording_saved';
       updateActiveData((prev) => ({
         ...prev,
         wordMastery: {
           ...prev.wordMastery,
           [word]: (prev.wordMastery[word] || 0) + 1,
         },
-        speakCount: prev.speakCount + (isSpoken ? 1 : 0),
+        speakCount: prev.speakCount + (isGenuineSpeech ? 1 : 0),
+        learningEvents: [
+          ...prev.learningEvents.slice(-599),
+          { ts: Date.now(), unitId, level, word, kind },
+        ],
       }));
     },
     [updateActiveData]
@@ -244,7 +329,7 @@ export function useAppStore() {
             createdAt: new Date().toLocaleString(),
           },
           ...prev.recordings,
-        ].slice(0, 15),
+        ].slice(0, 30),
       }));
     },
     [updateActiveData]
@@ -289,25 +374,75 @@ export function useAppStore() {
   );
 
   const resetProgress = useCallback(() => {
-    updateActiveData(() => createFreshState());
-  }, [updateActiveData]);
+    if (activeProfileId) {
+      clearProfileData(activeProfileId);
+    }
+  }, [activeProfileId, clearProfileData]);
+
+  const exportBackupJson = useCallback((): string => {
+    return JSON.stringify(
+      {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        profiles: store.profiles,
+      },
+      null,
+      2
+    );
+  }, [store.profiles]);
+
+  const importBackupJson = useCallback((jsonText: string): { ok: boolean; count: number; error?: string } => {
+    try {
+      const parsed = JSON.parse(jsonText) as { profiles?: UserProfile[] };
+      if (!Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
+        return { ok: false, count: 0, error: '备份文件中未找到有效用户档案。' };
+      }
+      const fresh = createFreshState();
+      const valid = parsed.profiles
+        .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
+        .map((p) => ({
+          ...p,
+          data: {
+            ...fresh,
+            ...(p.data || {}),
+            learningEvents: Array.isArray(p.data?.learningEvents) ? p.data.learningEvents : [],
+            recordings: Array.isArray(p.data?.recordings)
+              ? p.data.recordings.map(normalizeRecording)
+              : [],
+            settings: { ...fresh.settings, ...(p.data?.settings || {}) },
+          },
+        }));
+      if (valid.length === 0) {
+        return { ok: false, count: 0, error: '备份格式不正确。' };
+      }
+      setStore({ profiles: valid });
+      setActiveProfileId(valid[0].id);
+      return { ok: true, count: valid.length };
+    } catch {
+      return { ok: false, count: 0, error: 'JSON 解析失败，请确认选择的是正确的备份文件。' };
+    }
+  }, []);
 
   return {
     profiles: store.profiles,
     activeProfile,
     state,
+    storageError,
     createProfile,
     selectProfile,
     deleteProfile,
     clearProfileData,
     logoutProfile,
+    setLastVisited,
     completeLevel,
-    recordWordExposure,
+    logLearningEvent,
     addLearningMinutes,
     addVoiceRecording,
     placeOrMoveSticker,
     removeSticker,
     updateSettings,
     resetProgress,
+    exportBackupJson,
+    importBackupJson,
   };
 }

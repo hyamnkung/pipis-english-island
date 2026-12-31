@@ -18,7 +18,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [tab, setTab] = useState<'offline' | 'audio'>('offline');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm sm:p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm sm:p-6"
+    >
       <div className="flex h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-[2.2rem] bg-[#F7F5F0] text-[#3E3A35] shadow-2xl animate-pop-in">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E7E2D8] bg-white px-6 py-4">
@@ -75,10 +79,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
         </div>
 
-        {/* Scrollable Content */}
+        {/* Scrollable Content (Destructive actions & time limits stay behind Parental Gate!) */}
         <div className="flex-1 overflow-y-auto p-5">
           {tab === 'offline' ? (
-            <OfflinePacksPanel />
+            <OfflinePacksPanel allowDestructive={false} />
           ) : (
             onUpdateSettings && (
               <div className="mx-auto max-w-2xl space-y-4">
@@ -86,7 +90,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center justify-between border-b border-[#F0ECE4] pb-4">
                     <div>
                       <div className="font-extrabold">背景绘本乐队音乐（BGM）</div>
-                      <div className="text-xs text-[#7A7267]">4 首轻快曲目自动轮播，配音时自动压低</div>
+                      <div className="text-xs text-[#7A7267]">儿歌、录音与跟读时自动暂停，确保发音清晰</div>
                     </div>
                     <input
                       type="checkbox"
@@ -110,6 +114,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between border-b border-[#F0ECE4] pb-4">
+                    <div>
+                      <div className="font-extrabold">减少画面动效（专注护眼模式）</div>
+                      <div className="text-xs text-[#7A7267]">关闭背景漂浮和常驻呼吸动画，让视觉焦点集中在当前学习目标</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.reducedMotion}
+                      onChange={(e) => onUpdateSettings({ reducedMotion: e.target.checked })}
+                      className="h-6 w-6 accent-[#4FC3F7]"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
                     <div>
                       <div className="font-extrabold">美式英语朗读音色</div>
                       <div className="text-xs text-[#7A7267]">默认使用内置标准美式童声 MP3（离线可用）</div>
@@ -148,28 +165,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="font-extrabold">单次护眼时长提醒</div>
-                      <div className="text-xs text-[#7A7267]">到点后皮皮打哈欠提醒休息</div>
-                    </div>
-                    <div className="flex gap-2">
-                      {([10, 15, 20] as const).map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => onUpdateSettings({ sessionLimitMinutes: m })}
-                          className={`rounded-xl px-3.5 py-1.5 text-xs font-black ${
-                            settings.sessionLimitMinutes === m
-                              ? 'bg-[#FF8A65] text-white'
-                              : 'bg-[#FAF6EE] text-[#5C544B]'
-                          }`}
-                        >
-                          {m} 分钟
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <p className="rounded-2xl bg-[#FAF6EE] px-4 py-2.5 text-xs font-bold text-[#7A7267]">
+                    🛡️ 修改护眼游玩时长、清空离线缓存、管理用户或导出备份，请通过左上角「Parents 家长专区」验证后操作。
+                  </p>
                 </div>
               </div>
             )

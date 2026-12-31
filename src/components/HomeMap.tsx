@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
-import { Lock, Music, Trees, Volume2, VolumeX, Shield, SkipForward, Settings } from 'lucide-react';
-import { CURRICULUM_UNITS, STAGES, CurriculumUnit, LevelType } from '../data/curriculum';
+import { Lock, Music, Trees, Volume2, VolumeX, Shield, SkipForward, Settings, Play } from 'lucide-react';
+import { CURRICULUM_UNITS, STAGES, CurriculumUnit, LevelType, getUnitLevels } from '../data/curriculum';
 import { audioEngine } from '../engine/audioEngine';
 import { PipiMascot } from './PipiMascot';
 import { SceneBackdrop } from './SceneBackdrop';
@@ -9,12 +9,14 @@ interface HomeMapProps {
   profileName: string;
   profileAvatar: string;
   completedLevels: Record<string, LevelType[]>;
+  lastVisited?: { unitId: string; level: LevelType };
   stars: number;
   unlockedRewardsCount: number;
   bgmEnabled: boolean;
   demoUnlockAll: boolean;
   onToggleBgm: () => void;
   onSelectUnit: (unit: CurriculumUnit) => void;
+  onContinueToday: (unit: CurriculumUnit, level: LevelType) => void;
   onOpenTreehouse: () => void;
   onOpenSongBox: () => void;
   onOpenParentGate: () => void;
@@ -33,12 +35,14 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   profileName,
   profileAvatar,
   completedLevels,
+  lastVisited,
   stars,
   unlockedRewardsCount,
   bgmEnabled,
   demoUnlockAll,
   onToggleBgm,
   onSelectUnit,
+  onContinueToday,
   onOpenTreehouse,
   onOpenSongBox,
   onOpenParentGate,
@@ -47,16 +51,31 @@ export const HomeMap: React.FC<HomeMapProps> = ({
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Determine the next recommended unit (first unit without all 5 levels done)
-  const currentUnitId =
-    CURRICULUM_UNITS.find((u) => (completedLevels[u.id]?.length || 0) < 5)?.id ||
-    CURRICULUM_UNITS[0].id;
+  // Determine the next recommended unit & exact level to resume today's adventure
+  const nextUnfinishedUnit =
+    CURRICULUM_UNITS.find((u) => (completedLevels[u.id]?.length || 0) < getUnitLevels(u).length) ||
+    CURRICULUM_UNITS[0];
+
+  const resumeUnit =
+    (lastVisited && CURRICULUM_UNITS.find((u) => u.id === lastVisited.unitId)) ||
+    nextUnfinishedUnit;
+  const resumeUnitLevels = getUnitLevels(resumeUnit);
+  const resumeDone = completedLevels[resumeUnit.id] || [];
+  const resumeLevel: LevelType =
+    lastVisited &&
+    lastVisited.unitId === resumeUnit.id &&
+    resumeUnitLevels.includes(lastVisited.level) &&
+    !resumeDone.includes(lastVisited.level)
+      ? lastVisited.level
+      : resumeUnitLevels.find((l) => !resumeDone.includes(l)) || 'immerse';
+
+  const currentUnitId = resumeUnit.id;
 
   const isUnitUnlocked = (unit: CurriculumUnit) => {
     if (demoUnlockAll) return true;
     if (unit.free) return true;
     const prev = CURRICULUM_UNITS.find((u) => u.unitNumber === unit.unitNumber - 1);
-    return prev ? (completedLevels[prev.id]?.length || 0) >= 5 : false;
+    return prev ? (completedLevels[prev.id]?.length || 0) >= getUnitLevels(prev).length : false;
   };
 
   const scrollToStage = (stageIdx: number) => {
@@ -232,11 +251,11 @@ export const HomeMap: React.FC<HomeMapProps> = ({
                             {unit.title}
                           </span>
 
-                          {/* 5-dot micro-loop progress */}
+                          {/* Dynamic micro-loop progress dots matching this unit's exact levels (4 or 5) */}
                           <div className="mt-1.5 flex items-center gap-1.5">
-                            {[0, 1, 2, 3, 4].map((dot) => (
+                            {getUnitLevels(unit).map((lvl, dot) => (
                               <span
-                                key={dot}
+                                key={lvl}
                                 className={`h-2.5 w-2.5 rounded-full ${
                                   dot < doneCount ? 'bg-[#FFD54F]' : 'bg-[#E0D8CC]'
                                 }`}
@@ -274,6 +293,21 @@ export const HomeMap: React.FC<HomeMapProps> = ({
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFD54F] text-sm font-black text-[#3E3A35]">
             {unlockedRewardsCount}
           </span>
+        </button>
+
+        {/* Bottom-Center: Primary 1-Tap "Continue Today's Adventure" Hero Button */}
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.unlock();
+            audioEngine.playPop();
+            onContinueToday(resumeUnit, resumeLevel);
+          }}
+          className="pointer-events-auto jelly-btn flex h-20 items-center gap-3 rounded-full border-6 border-white bg-[#FFD54F] px-8 text-xl font-black text-[#3E3A35] shadow-2xl animate-breathe"
+        >
+          <span className="text-3xl">{resumeUnit.icon}</span>
+          <Play className="h-6 w-6 fill-current text-[#FF7043]" />
+          <span>{resumeUnit.title}</span>
         </button>
 
         {/* Bottom-Right: Song & Chant Box */}

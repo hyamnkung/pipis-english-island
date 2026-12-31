@@ -1,7 +1,7 @@
 export type StageId = 1 | 2 | 3 | 4;
 export type LevelType = 'immerse' | 'play' | 'speak' | 'apply' | 'volume';
 export type MagicMachineType = 'blender' | 'chest' | 'rocket' | 'windmill';
-export type PlayModeType = 'feed' | 'bubble' | 'sort';
+export type PlayModeType = 'feed' | 'dress' | 'care' | 'give' | 'sort' | 'bubble';
 export type MapZone = 'meadow' | 'town' | 'forest' | 'cosmos';
 
 export interface VocabItem {
@@ -11,7 +11,16 @@ export interface VocabItem {
   emoji: string;
   color: string;
   sfx: 'pop' | 'crunch' | 'sparkle';
-  applySentence?: string; // Optional exact sentence override (e.g. "Hello, Pipi!")
+  syllables?: string[]; // Real English syllable chunks for rhythm clapping (e.g. ['Ap', 'ple'])
+  applySentence?: string; // Optional exact sentence override (e.g. "I like apples! Yummy!")
+}
+
+export interface ReviewRound {
+  target: VocabItem;
+  prompt: string;
+  praise: string;
+  distractors: VocabItem[];
+  isColorCombo?: boolean;
 }
 
 export interface UnitReward {
@@ -34,7 +43,9 @@ export interface CurriculumUnit {
   free: boolean;
   storyIntro: string;
   playPromptTemplate: string; // e.g. "Give me the {word}, please!"
+  comicSpeaker?: 'pipi' | 'bear'; // Who speaks in Panel 1 of 2-Panel Comic
   comicQuestion: string; // Panel 1 question in 2-Panel Comic Dubbing Theater
+  comicReplyFixed?: string; // Fixed reply when dialogue is a direct social exchange (e.g. "Hello, Pipi!")
   applySentenceTemplate: string; // e.g. "I like {word}!"
   magicMachine: MagicMachineType;
   playMode: PlayModeType;
@@ -103,15 +114,17 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
     free: true,
     storyIntro: 'Welcome to Pipi Island! Tap to say hello!',
     playPromptTemplate: 'Tap {word}!',
+    comicSpeaker: 'pipi',
     comicQuestion: 'Hello, friend!',
+    comicReplyFixed: 'Hello, Pipi!',
     applySentenceTemplate: 'Hello, {word}!',
     magicMachine: 'chest',
     playMode: 'bubble',
     words: [
-      { id: 'hello', word: 'hello', phrase: 'Hello! Hello!', emoji: '👋', color: '#FF8A65', sfx: 'pop', applySentence: 'Hello, Pipi!' },
-      { id: 'sun', word: 'sun', phrase: 'Good morning, sun!', emoji: '☀️', color: '#FFD54F', sfx: 'sparkle' },
-      { id: 'star', word: 'star', phrase: 'Twinkle little star!', emoji: '⭐', color: '#FFB74D', sfx: 'sparkle' },
-      { id: 'moon', word: 'moon', phrase: 'Good night, moon!', emoji: '🌙', color: '#7986CB', sfx: 'pop' },
+      { id: 'hello', word: 'hello', phrase: 'Hello! Hello!', emoji: '👋', color: '#FF8A65', sfx: 'pop', syllables: ['Hel', 'lo'], applySentence: 'Hello, Pipi!' },
+      { id: 'sun', word: 'sun', phrase: 'Good morning, sun!', emoji: '☀️', color: '#FFD54F', sfx: 'sparkle', syllables: ['Sun'] },
+      { id: 'star', word: 'star', phrase: 'Twinkle little star!', emoji: '⭐', color: '#FFB74D', sfx: 'sparkle', syllables: ['Star'] },
+      { id: 'moon', word: 'moon', phrase: 'Good night, moon!', emoji: '🌙', color: '#7986CB', sfx: 'pop', syllables: ['Moon'] },
     ],
     chant: [
       'Hello, hello, sunny day!',
@@ -167,15 +180,16 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
     free: false,
     storyIntro: 'Look! A sunny fruit garden! Tap the bushes to find yummy fruits!',
     playPromptTemplate: 'I am hungry! Give me the {word}, please!',
+    comicSpeaker: 'bear',
     comicQuestion: 'What fruit do you like?',
     applySentenceTemplate: 'I like {word}! Yummy!',
     magicMachine: 'blender',
     playMode: 'feed',
     words: [
-      { id: 'apple', word: 'apple', phrase: 'Apple! Red apple! Crunch, yummy!', emoji: '🍎', color: '#EF5350', sfx: 'crunch' },
-      { id: 'banana', word: 'banana', phrase: 'Banana! Yellow banana! Peel and eat!', emoji: '🍌', color: '#FFD54F', sfx: 'crunch' },
-      { id: 'orange', word: 'orange', phrase: 'Orange! Juicy orange!', emoji: '🍊', color: '#FFA726', sfx: 'crunch' },
-      { id: 'strawberry', word: 'strawberry', phrase: 'Strawberry! Sweet strawberry!', emoji: '🍓', color: '#EC407A', sfx: 'crunch' },
+      { id: 'apple', word: 'apple', phrase: 'Apple! Red apple! Crunch, yummy!', emoji: '🍎', color: '#EF5350', sfx: 'crunch', syllables: ['Ap', 'ple'], applySentence: 'I like apples! Yummy!' },
+      { id: 'banana', word: 'banana', phrase: 'Banana! Yellow banana! Peel and eat!', emoji: '🍌', color: '#FFD54F', sfx: 'crunch', syllables: ['Ba', 'na', 'na'], applySentence: 'I like bananas! Yummy!' },
+      { id: 'orange', word: 'orange', phrase: 'Orange! Juicy orange!', emoji: '🍊', color: '#FFA726', sfx: 'crunch', syllables: ['Or', 'ange'], applySentence: 'I like oranges! Yummy!' },
+      { id: 'strawberry', word: 'strawberry', phrase: 'Strawberry! Sweet strawberry!', emoji: '🍓', color: '#EC407A', sfx: 'crunch', syllables: ['Straw', 'ber', 'ry'], applySentence: 'I like strawberries! Yummy!' },
     ],
     chant: [
       'Apple, apple, crunch crunch crunch!',
@@ -184,7 +198,7 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
       'Yummy fruits for you and me!',
     ],
     reward: { id: 'rew-apple-tree', name: 'Apple Tree', emoji: '🌳', word: 'apple' },
-    parentTipZh: '吃水果时间是最佳练习场景！把水果切好后问孩子 "Do you like apple or banana?" 鼓励孩子说出单词。',
+    parentTipZh: '吃水果时间是最佳练习场景！把水果切好后问孩子 "Do you like apples or bananas?" 鼓励孩子自然说出英文。',
   },
   {
     id: 'u4-farm',
@@ -239,7 +253,7 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
       { id: 'eyes', word: 'eyes', phrase: 'Eyes! Blink blink eyes!', emoji: '👀', color: '#4FC3F7', sfx: 'pop' },
       { id: 'nose', word: 'nose', phrase: 'Nose! Boop the nose!', emoji: '👃', color: '#FFAB91', sfx: 'pop' },
       { id: 'mouth', word: 'mouth', phrase: 'Mouth! Big happy smile!', emoji: '👄', color: '#F06292', sfx: 'pop' },
-      { id: 'ears', word: 'ears', phrase: 'Ears! Listen with your ears!', emoji: '👂', color: '#FFB74D', sfx: 'pop' },
+      { id: 'ears', word: 'ears', phrase: 'Ears! Listen with your ears!', emoji: '👂👂', color: '#FFB74D', sfx: 'pop', syllables: ['Ears'] },
     ],
     chant: [
       'Blink my eyes, boop my nose!',
@@ -304,8 +318,8 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
     words: [
       { id: 'milk', word: 'milk', phrase: 'Milk! Drink the milk!', emoji: '🥛', color: '#90CAF9', sfx: 'pop' },
       { id: 'bread', word: 'bread', phrase: 'Bread! Soft warm bread!', emoji: '🍞', color: '#FFCC80', sfx: 'crunch' },
-      { id: 'egg', word: 'egg', phrase: 'Egg! Yummy yellow egg!', emoji: '🥚', color: '#FFE082', sfx: 'crunch' },
-      { id: 'cookie', word: 'cookie', phrase: 'Cookie! Sweet crunchy cookie!', emoji: '🍪', color: '#BCAAA4', sfx: 'crunch' },
+      { id: 'egg', word: 'egg', phrase: 'Egg! Yummy yellow egg!', emoji: '🥚', color: '#FFE082', sfx: 'crunch', syllables: ['Egg'], applySentence: 'I like eggs for breakfast!' },
+      { id: 'cookie', word: 'cookie', phrase: 'Cookie! Sweet crunchy cookie!', emoji: '🍪', color: '#BCAAA4', sfx: 'crunch', syllables: ['Coo', 'kie'], applySentence: 'I like cookies for breakfast!' },
     ],
     chant: [
       'Drink your milk, eat your bread!',
@@ -329,15 +343,16 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
     free: false,
     storyIntro: 'Time to go outside! Help Pipi put on clothes!',
     playPromptTemplate: 'Put on the {word}!',
+    comicSpeaker: 'pipi',
     comicQuestion: 'What will you wear today?',
     applySentenceTemplate: 'I put on my {word}!',
     magicMachine: 'chest',
-    playMode: 'feed',
+    playMode: 'dress',
     words: [
-      { id: 'hat', word: 'hat', phrase: 'Hat! Put on your hat!', emoji: '🧢', color: '#42A5F5', sfx: 'pop' },
-      { id: 'shoes', word: 'shoes', phrase: 'Shoes! Put on your shoes!', emoji: '👟', color: '#EF5350', sfx: 'pop' },
-      { id: 'coat', word: 'coat', phrase: 'Coat! Warm cozy coat!', emoji: '🧥', color: '#FFB74D', sfx: 'pop' },
-      { id: 'socks', word: 'socks', phrase: 'Socks! Colorful socks!', emoji: '🧦', color: '#AB47BC', sfx: 'pop' },
+      { id: 'hat', word: 'hat', phrase: 'Hat! Put on your hat!', emoji: '🧢', color: '#42A5F5', sfx: 'pop', syllables: ['Hat'] },
+      { id: 'shoes', word: 'shoes', phrase: 'Shoes! Put on your shoes!', emoji: '👟👟', color: '#EF5350', sfx: 'pop', syllables: ['Shoes'] },
+      { id: 'coat', word: 'coat', phrase: 'Coat! Warm cozy coat!', emoji: '🧥', color: '#FFB74D', sfx: 'pop', syllables: ['Coat'] },
+      { id: 'socks', word: 'socks', phrase: 'Socks! Colorful socks!', emoji: '🧦', color: '#AB47BC', sfx: 'pop', syllables: ['Socks'] },
     ],
     chant: [
       'Put on your socks, put on your shoes!',
@@ -619,10 +634,11 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
     free: false,
     storyIntro: 'Happy Birthday! Let us prepare the party treats!',
     playPromptTemplate: 'Give Pipi the {word}!',
+    comicSpeaker: 'pipi',
     comicQuestion: 'What did you bring for the party?',
     applySentenceTemplate: 'Here is a {word} for you!',
     magicMachine: 'chest',
-    playMode: 'feed',
+    playMode: 'give',
     words: [
       { id: 'cake', word: 'cake', phrase: 'Cake! Yummy birthday cake!', emoji: '🎂', color: '#F06292', sfx: 'crunch' },
       { id: 'gift', word: 'gift', phrase: 'Gift! Open the gift!', emoji: '🎁', color: '#FF8A65', sfx: 'sparkle' },
@@ -717,15 +733,16 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
     free: false,
     storyIntro: 'Doctor Pipi is here to help! Let us take care of Teddy!',
     playPromptTemplate: 'Find the {word}!',
+    comicSpeaker: 'pipi',
     comicQuestion: 'How can we help Teddy?',
     applySentenceTemplate: 'Look at the {word}! All better!',
     magicMachine: 'chest',
-    playMode: 'feed',
+    playMode: 'care',
     words: [
-      { id: 'bandage', word: 'bandage', phrase: 'Bandage! Stick on a bandage!', emoji: '🩹', color: '#FFAB91', sfx: 'pop' },
-      { id: 'pill', word: 'medicine', phrase: 'Medicine! Feel better soon!', emoji: '💊', color: '#4FC3F7', sfx: 'sparkle' },
-      { id: 'heart', word: 'heart', phrase: 'Heart! Thump thump healthy heart!', emoji: '❤️', color: '#EF5350', sfx: 'pop' },
-      { id: 'doctor', word: 'doctor', phrase: 'Doctor! Kind little doctor!', emoji: '🩺', color: '#26A69A', sfx: 'sparkle' },
+      { id: 'bandage', word: 'bandage', phrase: 'Bandage! Stick on a bandage!', emoji: '🩹', color: '#FFAB91', sfx: 'pop', syllables: ['Ban', 'dage'] },
+      { id: 'pill', word: 'medicine', phrase: 'Medicine! Feel better soon!', emoji: '💊', color: '#4FC3F7', sfx: 'sparkle', syllables: ['Me', 'di', 'cine'] },
+      { id: 'heart', word: 'heart', phrase: 'Heart! Thump thump healthy heart!', emoji: '❤️', color: '#EF5350', sfx: 'pop', syllables: ['Heart'] },
+      { id: 'doctor', word: 'doctor', phrase: 'Doctor! Kind little doctor!', emoji: '👩‍⚕️', color: '#26A69A', sfx: 'sparkle', syllables: ['Doc', 'tor'] },
     ],
     chant: [
       'Little doctor, listen close!',
@@ -866,20 +883,152 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
   },
 ];
 
+// Units where Quiet vs. Loud Volume Play makes 100% genuine semantic sense
+export const VOLUME_ELIGIBLE_UNIT_IDS = new Set<string>([
+  'u1-hello',    // whisper moon -> shout sun
+  'u4-farm',     // quiet sheep -> loud cow
+  'u11-weather', // gentle wind -> big rain/storm
+  'u13-zoo',     // quiet panda -> roaring lion
+  'u16-feelings',// quiet sleepy -> loud happy
+  'u21-park',    // quiet dog -> loud drum
+  'u22-ocean',   // quiet turtle -> splashy whale
+  'u23-space',   // quiet planet -> blast off rocket
+]);
+
+export function unitHasVolumeGame(unitId: string): boolean {
+  return VOLUME_ELIGIBLE_UNIT_IDS.has(unitId);
+}
+
+export function getUnitLevels(unit: Pick<CurriculumUnit, 'id'>): LevelType[] {
+  return unitHasVolumeGame(unit.id)
+    ? ['immerse', 'play', 'speak', 'volume', 'apply']
+    : ['immerse', 'play', 'speak', 'apply'];
+}
+
+export function getTotalCurriculumLevels(): number {
+  return CURRICULUM_UNITS.reduce((sum, u) => sum + getUnitLevels(u).length, 0);
+}
+
 // Helper: gets the natural, grammatically verified reply sentence for any vocab item
 export function getApplySentence(unit: CurriculumUnit, item: VocabItem): string {
   return item.applySentence || unit.applySentenceTemplate.replace('{word}', item.word);
 }
 
-// Spiral review helper: returns 1-2 review words from previous units
-export function getSpiralReviewWords(unitNumber: number, count = 1): VocabItem[] {
-  if (unitNumber <= 1) return [];
-  const earlier = CURRICULUM_UNITS.filter((u) => u.unitNumber < unitNumber).flatMap((u) => u.words);
-  if (earlier.length === 0) return [];
-  const picked: VocabItem[] = [];
-  for (let i = 0; i < count; i++) {
-    const idx = (unitNumber * 7 + i * 3) % earlier.length;
-    picked.push(earlier[idx]);
+// Helper: gets the exact Panel 2 reply for the 2-panel comic (never mismatches social greeting!)
+export function getComicReplySentence(unit: CurriculumUnit, item: VocabItem): string {
+  return unit.comicReplyFixed || getApplySentence(unit, item);
+}
+
+// Helper: real English syllable chunks for rhythm clapping (explicit or curated dictionary)
+const SYLLABLE_DICT: Record<string, string[]> = {
+  hello: ['Hel', 'lo'], sun: ['Sun'], star: ['Star'], moon: ['Moon'],
+  red: ['Red'], blue: ['Blue'], yellow: ['Yel', 'low'], green: ['Green'],
+  apple: ['Ap', 'ple'], banana: ['Ba', 'na', 'na'], orange: ['Or', 'ange'], strawberry: ['Straw', 'ber', 'ry'],
+  cow: ['Cow'], duck: ['Duck'], pig: ['Pig'], sheep: ['Sheep'],
+  eyes: ['Eyes'], nose: ['Nose'], mouth: ['Mouth'], ears: ['Ears'],
+  one: ['One'], two: ['Two'], three: ['Three'], four: ['Four'],
+  milk: ['Milk'], bread: ['Bread'], egg: ['Egg'], cookie: ['Coo', 'kie'],
+  hat: ['Hat'], shoes: ['Shoes'], coat: ['Coat'], socks: ['Socks'],
+  mommy: ['Mom', 'my'], daddy: ['Dad', 'dy'], baby: ['Ba', 'by'], grandma: ['Grand', 'ma'],
+  ball: ['Ball'], car: ['Car'], bear: ['Bear'], kite: ['Kite'],
+  sunny: ['Sun', 'ny'], rainy: ['Rain', 'y'], windy: ['Win', 'dy'], snowy: ['Snow', 'y'],
+  soap: ['Soap'], water: ['Wa', 'ter'], brush: ['Brush'], towel: ['Tow', 'el'],
+  lion: ['Li', 'on'], elephant: ['El', 'e', 'phant'], monkey: ['Mon', 'key'], panda: ['Pan', 'da'],
+  bus: ['Bus'], train: ['Train'], plane: ['Plane'], boat: ['Boat'],
+  bed: ['Bed'], book: ['Book'], lamp: ['Lamp'], chair: ['Chair'],
+  happy: ['Hap', 'py'], sleepy: ['Slee', 'py'], surprised: ['Sur', 'prised'], silly: ['Sil', 'ly'],
+  cake: ['Cake'], gift: ['Gift'], candle: ['Can', 'dle'], crown: ['Crown'],
+  flower: ['Flow', 'er'], tree: ['Tree'], leaf: ['Leaf'], butterfly: ['But', 'ter', 'fly'],
+  cheese: ['Cheese'], juice: ['Juice'], pizza: ['Piz', 'za'], 'ice cream': ['Ice', 'cream'],
+  bandage: ['Ban', 'dage'], medicine: ['Me', 'di', 'cine'], heart: ['Heart'], doctor: ['Doc', 'tor'],
+  slide: ['Slide'], bike: ['Bike'], drum: ['Drum'], dog: ['Dog'],
+  whale: ['Whale'], fish: ['Fish'], crab: ['Crab'], turtle: ['Tur', 'tle'],
+  rocket: ['Rock', 'et'], planet: ['Plan', 'et'], alien: ['A', 'li', 'en'], comet: ['Com', 'et'],
+  music: ['Mu', 'sic'], trophy: ['Tro', 'phy'], fireworks: ['Fire', 'works'], friend: ['Friend'],
+};
+
+export function getWordSyllables(item: VocabItem): string[] {
+  if (item.syllables && item.syllables.length > 0) return item.syllables;
+  return SYLLABLE_DICT[item.word.toLowerCase()] || [item.word];
+}
+
+// Semantically validated review round builder!
+// NEVER injects an incompatible word into the current unit's sentence template.
+// Instead:
+// - On Fruits (U3) & Clothes (U8): reinforces prior Colors via natural combos ("red apple", "blue hat")
+// - On Market (U19): reinforces prior Fruits ("Put the apple in the cart!")
+// - On all other units > 1: reuses a complete, self-contained prior unit's own verified prompt + distractors,
+//   prioritizing words the child has actually seen before (from wordMastery) when available.
+export function getUnitReviewRound(
+  unit: CurriculumUnit,
+  wordMastery?: Record<string, number>
+): ReviewRound | null {
+  if (unit.unitNumber <= 1) return null;
+
+  // Semantic cross-unit color + fruit combo for Unit 3
+  if (unit.id === 'u3-fruits') {
+    const target = unit.words[0]; // apple
+    return {
+      target,
+      prompt: 'I am hungry! Give me the red apple, please!',
+      praise: 'Mmmm! Yummy apple! Thank you!',
+      distractors: unit.words.filter((w) => w.id !== target.id),
+      isColorCombo: true,
+    };
   }
-  return picked;
+
+  // Semantic cross-unit color + clothes combo for Unit 8
+  if (unit.id === 'u8-clothes') {
+    const target = unit.words[0]; // hat (🧢 blue hat)
+    return {
+      target,
+      prompt: 'Put on the blue hat!',
+      praise: 'Yay! You put on the hat!',
+      distractors: unit.words.filter((w) => w.id !== target.id),
+      isColorCombo: true,
+    };
+  }
+
+  // Semantic cross-unit fruit-in-cart review for Unit 19 Market
+  if (unit.id === 'u19-market') {
+    const fruitUnit = CURRICULUM_UNITS.find((u) => u.id === 'u3-fruits');
+    if (fruitUnit) {
+      const target = fruitUnit.words[1]; // banana
+      return {
+        target,
+        prompt: 'Put the banana in the cart!',
+        praise: 'Great! You put the banana in!',
+        distractors: unit.words.slice(0, 3),
+      };
+    }
+  }
+
+  // For all other units: reuse a COMPLETE verified prompt from an earlier unit
+  // (preferring an earlier unit whose words the learner has already practiced)
+  const earlierUnits = CURRICULUM_UNITS.filter((u) => u.unitNumber < unit.unitNumber);
+  if (earlierUnits.length === 0) return null;
+
+  let sourceUnit = earlierUnits[earlierUnits.length - 1];
+  if (wordMastery && Object.keys(wordMastery).length > 0) {
+    const practicedUnits = earlierUnits.filter((u) =>
+      u.words.some((w) => (wordMastery[w.word] || 0) > 0)
+    );
+    if (practicedUnits.length > 0) {
+      sourceUnit = practicedUnits[(unit.unitNumber - 2) % practicedUnits.length];
+    }
+  } else {
+    sourceUnit = earlierUnits[(unit.unitNumber - 2) % earlierUnits.length];
+  }
+
+  const target = sourceUnit.words[unit.unitNumber % sourceUnit.words.length];
+  const prompt = sourceUnit.playPromptTemplate.replace('{word}', target.word);
+  const praise = `Yay! ${target.word}! Good job!`;
+  const distractors = sourceUnit.words.filter((w) => w.id !== target.id).slice(0, 3);
+
+  return {
+    target,
+    prompt,
+    praise,
+    distractors,
+  };
 }

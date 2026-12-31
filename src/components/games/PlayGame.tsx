@@ -1,17 +1,33 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Volume2 } from 'lucide-react';
-import { CurriculumUnit, VocabItem, getSpiralReviewWords } from '../../data/curriculum';
+import {
+  CurriculumUnit,
+  VocabItem,
+  PlayModeType,
+  getUnitReviewRound,
+} from '../../data/curriculum';
 import { audioEngine } from '../../engine/audioEngine';
 import { PipiMascot, PipiMood } from '../PipiMascot';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { HungryBear, BearState } from '../HungryBear';
 import { GoofyRobot, RobotMood } from '../GoofyRobot';
+import { VocabVisual } from '../VocabVisual';
 
 interface PlayGameProps {
   unit: CurriculumUnit;
-  onWordExposure: (word: string) => void;
+  wordMastery?: Record<string, number>;
+  onWordIdentified: (word: string, independent: boolean) => void;
   onComplete: () => void;
+}
+
+interface PlayRoundSpec {
+  target: VocabItem;
+  options: VocabItem[];
+  prompt: string;
+  praise: string;
+  mode: PlayModeType;
+  isReview?: boolean;
 }
 
 const BUBBLE_POSITIONS = [
@@ -21,14 +37,66 @@ const BUBBLE_POSITIONS = [
   { left: '82%', top: '62%', delay: '-0.8s' },
 ];
 
+function shuffleItems(items: VocabItem[]): VocabItem[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export function getSemanticPraise(mode: PlayModeType, word: string): string {
+  switch (mode) {
+    case 'feed':
+      return `Mmmm! Yummy ${word}! Thank you!`;
+    case 'dress':
+      return `Yay! You put on the ${word}!`;
+    case 'care':
+      return `Thank you! Teddy feels all better!`;
+    case 'give':
+      return `Thank you! What a nice ${word}!`;
+    case 'sort':
+      return `Great! You put the ${word} in!`;
+    default:
+      return `Yay! ${word}! Good job!`;
+  }
+}
+
 export const PlayGame: React.FC<PlayGameProps> = ({
   unit,
-  onWordExposure,
+  wordMastery,
+  onWordIdentified,
   onComplete,
 }) => {
-  const rounds = useMemo(() => {
-    const review = getSpiralReviewWords(unit.unitNumber, 1);
-    return [...unit.words, ...review];
+  // Build 4 core unit rounds + 1 semantically verified review round (shuffled per session to prevent spatial memorization)
+  const rounds = useMemo<PlayRoundSpec[]>(() => {
+    const core: PlayRoundSpec[] = unit.words.map((target) => ({
+      target,
+      options: shuffleItems(unit.words),
+      prompt: unit.playPromptTemplate.replace('{word}', target.word),
+      praise: getSemanticPraise(unit.playMode, target.word),
+      mode: unit.playMode,
+    }));
+
+    const review = getUnitReviewRound(unit, wordMastery);
+    if (review) {
+      const reviewMode: PlayModeType = review.isColorCombo
+        ? unit.playMode
+        : unit.id === 'u19-market'
+        ? 'sort'
+        : 'bubble';
+      core.push({
+        target: review.target,
+        options: shuffleItems([review.target, ...review.distractors.slice(0, 3)]),
+        prompt: review.prompt,
+        praise: review.praise,
+        mode: reviewMode,
+        isReview: true,
+      });
+    }
+    return core;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit]);
 
   const [roundIdx, setRoundIdx] = useState(0);
@@ -36,11 +104,12 @@ export const PlayGame: React.FC<PlayGameProps> = ({
   const [robotMood, setRobotMood] = useState<RobotMood>('asking');
   const [showSillyRobot, setShowSillyRobot] = useState(false);
   const [idleLevel, setIdleLevel] = useState<0 | 1 | 2 | 3>(0);
+  const [wrongAttempts, setWrongAttempts] = useState(0);
   const [bouncedId, setBouncedId] = useState<string | null>(null);
   const [celebratingItem, setCelebratingItem] = useState<VocabItem | null>(null);
+  const [wornItems, setWornItems] = useState<VocabItem[]>([]);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
 
-  // True iPad & Desktop Pointer-Event Drag State
   const [dragState, setDragState] = useState<{
     item: VocabItem;
     x: number;
@@ -48,37 +117,16 @@ export const PlayGame: React.FC<PlayGameProps> = ({
     startX: number;
     startY: number;
     moved: boolean;
-    nearBear: boolean;
+    nearTarget: boolean;
   } | null>(null);
 
-  const bearRef = useRef<HTMLDivElement | null>(null);
+  const dropZoneRef = useRef<HTMLDivElement | null>(null);
   const idleTimersRef = useRef<number[]>([]);
-  const target = rounds[roundIdx];
-
-  const options = useMemo(() => {
-    const pool = [...unit.words, ...getSpiralReviewWords(unit.unitNumber, 2)];
-    const unique: VocabItem[] = [target];
-    for (const item of pool) {
-      if (unique.length >= 4) break;
-      if (!unique.some((u) => u.id === item.id)) unique.push(item);
-    }
-    return unique.sort(
-      (a, b) => ((a.word.charCodeAt(0) + roundIdx * 7) % 11) - ((b.word.charCodeAt(0) + roundIdx * 7) % 11)
-    );
-  }, [target, unit, roundIdx]);
-
-  const COLOR_COMBO: Record<string, string> = {
-    apple: 'red apple',
-    banana: 'yellow banana',
-    orange: 'juicy orange',
-    strawberry: 'red strawberry',
-  };
-
-  // Escalate difficulty on later rounds with color+item combinations when available
-  const getPrompt = (item: VocabItem) => {
-    const label = roundIdx >= 3 && COLOR_COMBO[item.word] ? COLOR_COMBO[item.word] : item.word;
-    return unit.playPromptTemplate.replace('{word}', label);
-  };
+  const activeRound = rounds[roundIdx];
+  const target = activeRound?.target;
+  const options = activeRound?.options || [];
+  const activeMode = activeRound?.mode || unit.playMode;
+  const isDragMode = activeMode !== 'bubble';
 
   const spawnBurst = (x: number, y: number) => {
     const id = Date.now() + Math.random();
@@ -91,62 +139,63 @@ export const PlayGame: React.FC<PlayGameProps> = ({
     idleTimersRef.current = [];
   };
 
-  const startIdleHints = (item: VocabItem) => {
+  const startIdleHints = (prompt: string) => {
     clearIdleTimers();
     setIdleLevel(0);
     idleTimersRef.current.push(
       window.setTimeout(() => {
         setIdleLevel(1);
-        audioEngine.speak(getPrompt(item));
-      }, 5000)
+        audioEngine.speak(prompt);
+      }, 5500)
     );
-    idleTimersRef.current.push(window.setTimeout(() => setIdleLevel(2), 10000));
-    idleTimersRef.current.push(window.setTimeout(() => setIdleLevel(3), 15000));
+    idleTimersRef.current.push(window.setTimeout(() => setIdleLevel(2), 10500));
+    idleTimersRef.current.push(window.setTimeout(() => setIdleLevel(3), 15500));
   };
 
   useEffect(() => {
-    if (!target) return;
+    if (!activeRound) return;
     setCelebratingItem(null);
     setDragState(null);
+    setWrongAttempts(0);
     setShowSillyRobot(false);
     setRobotMood('asking');
     setPipiMood('talking');
-    if (unit.playMode === 'feed' && roundIdx === 0) {
+    if (activeRound.mode === 'feed' && roundIdx === 0) {
       audioEngine.playBearTummyRumble();
     }
-    audioEngine.speak(getPrompt(target), {
+    audioEngine.speak(activeRound.prompt, {
       onEnd: () => setPipiMood('happy'),
     });
-    startIdleHints(target);
+    startIdleHints(activeRound.prompt);
 
     return () => {
       clearIdleTimers();
       audioEngine.stopSpeech();
     };
-  }, [roundIdx, target]);
+  }, [roundIdx, activeRound]);
 
   const handleChoose = (item: VocabItem, burstX = 50, burstY = 50) => {
-    if (celebratingItem) return;
+    if (!activeRound || !target || celebratingItem) return;
     audioEngine.unlock();
 
     if (item.id === target.id) {
       clearIdleTimers();
+      const independent = idleLevel < 2 && wrongAttempts === 0;
       setIdleLevel(0);
       setCelebratingItem(item);
       setPipiMood('cheering');
-      onWordExposure(item.word);
+      if (activeMode === 'dress') {
+        setWornItems((prev) => (prev.some((w) => w.id === item.id) ? prev : [...prev, item]));
+      }
+      onWordIdentified(item.word, independent);
       spawnBurst(burstX, burstY);
 
-      if (unit.playMode === 'feed') audioEngine.playCrunch();
+      if (activeMode === 'feed') audioEngine.playCrunch();
+      else if (activeMode === 'care' || activeMode === 'give') audioEngine.playMagicSparkle();
       else audioEngine.playPop();
       audioEngine.playSuccess();
 
-      const praise =
-        unit.playMode === 'feed'
-          ? `Mmmm! Yummy ${item.word}! Thank you!`
-          : `Yay! ${item.word}! Good job!`;
-
-      audioEngine.speak(praise, {
+      audioEngine.speak(activeRound.praise, {
         onEnd: () => {
           setTimeout(() => {
             if (roundIdx + 1 >= rounds.length) {
@@ -159,8 +208,9 @@ export const PlayGame: React.FC<PlayGameProps> = ({
         },
       });
     } else {
-      // Goofy Robot pops up with silly dizzy eyes + boop sound for hilarious zero-punishment feedback!
+      // Gentle zero-punishment feedback using 100% pre-generated offline MP3 sequence!
       audioEngine.playRobotBoop();
+      setWrongAttempts((w) => w + 1);
       setBouncedId(item.id);
       setPipiMood('curious');
       setRobotMood('silly');
@@ -170,20 +220,20 @@ export const PlayGame: React.FC<PlayGameProps> = ({
         setShowSillyRobot(false);
         setRobotMood('asking');
       }, 2400);
-      audioEngine.speak(`Oops! That is ${item.word}. Where is ${target.word}?`, {
+      audioEngine.speakSequence(['Oops! Try again!', item.word, activeRound.prompt], {
+        gapMs: 220,
         onEnd: () => setPipiMood('happy'),
       });
-      startIdleHints(target);
+      startIdleHints(activeRound.prompt);
     }
   };
 
-  const checkNearBear = (clientX: number, clientY: number): boolean => {
-    if (!bearRef.current) return false;
-    const rect = bearRef.current.getBoundingClientRect();
+  const checkNearDropZone = (clientX: number, clientY: number): boolean => {
+    if (!dropZoneRef.current) return false;
+    const rect = dropZoneRef.current.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const dist = Math.hypot(clientX - cx, clientY - cy);
-    return dist < 175;
+    return Math.hypot(clientX - cx, clientY - cy) < 175;
   };
 
   const handlePointerDownItem = (e: React.PointerEvent, item: VocabItem) => {
@@ -198,7 +248,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       startX: e.clientX,
       startY: e.clientY,
       moved: false,
-      nearBear: false,
+      nearTarget: false,
     });
   };
 
@@ -212,18 +262,17 @@ export const PlayGame: React.FC<PlayGameProps> = ({
             x: e.clientX,
             y: e.clientY,
             moved: prev.moved || distMoved > 14,
-            nearBear: checkNearBear(e.clientX, e.clientY),
+            nearTarget: checkNearDropZone(e.clientX, e.clientY),
           }
         : null
     );
   };
 
-  const handlePointerUpItem = (e: React.PointerEvent) => {
+  const handlePointerUpItem = () => {
     if (!dragState) return;
-    const { item, moved, nearBear } = dragState;
+    const { item, moved, nearTarget } = dragState;
     setDragState(null);
-    // Feed if dragged to Bear OR simply tapped (friendly for younger 4yo motor skills!)
-    if (!moved || nearBear) {
+    if (!moved || nearTarget) {
       handleChoose(item, 28, 52);
     } else {
       audioEngine.playGentleBoing();
@@ -232,20 +281,120 @@ export const PlayGame: React.FC<PlayGameProps> = ({
 
   const bearState: BearState = celebratingItem
     ? 'happy'
-    : dragState?.nearBear
+    : dragState?.nearTarget
     ? 'eager'
     : 'idle';
 
+  const renderDropReceiver = () => {
+    if (!activeRound || !target) return null;
+
+    if (activeMode === 'feed') {
+      return (
+        <HungryBear
+          state={bearState}
+          thoughtEmoji={target.emoji}
+          showThoughtHint={idleLevel >= 2}
+          onClick={() => audioEngine.speak(activeRound.prompt)}
+        />
+      );
+    }
+
+    if (activeMode === 'dress') {
+      return (
+        <div
+          className={`relative flex flex-col items-center rounded-[2.6rem] border-6 border-white bg-white/85 px-8 py-5 shadow-2xl transition-transform ${
+            dragState?.nearTarget ? 'scale-108 ring-6 ring-[#FFD54F]' : ''
+          }`}
+        >
+          {/* Worn clothes visibly appear on Pipi! */}
+          <div className="mb-1 flex min-h-10 items-center gap-2 text-3xl">
+            {wornItems.map((w) => (
+              <span key={w.id} className="animate-pop-in">
+                <VocabVisual item={w} className="text-3xl" />
+              </span>
+            ))}
+          </div>
+          <PipiMascot
+            mood={celebratingItem ? 'cheering' : dragState?.nearTarget ? 'waving' : pipiMood}
+            size={155}
+            holdingEmoji={celebratingItem?.emoji}
+            onClick={() => audioEngine.speak(activeRound.prompt)}
+          />
+        </div>
+      );
+    }
+
+    if (activeMode === 'care') {
+      return (
+        <div
+          className={`relative flex flex-col items-center rounded-[2.6rem] border-6 border-white bg-white/90 px-8 py-5 shadow-2xl transition-transform ${
+            dragState?.nearTarget ? 'scale-108 ring-6 ring-[#4FC3F7]' : ''
+          }`}
+        >
+          <div className="text-7xl drop-shadow">{celebratingItem ? '🧸💖' : '🧸'}</div>
+          <div className="mt-2 rounded-full bg-[#E8F6FD] px-4 py-1 text-sm font-black text-[#0277BD]">
+            {celebratingItem ? 'All Better! ✨' : 'Help Teddy 🩺'}
+          </div>
+        </div>
+      );
+    }
+
+    if (activeMode === 'give') {
+      return (
+        <div
+          className={`relative flex flex-col items-center rounded-[2.6rem] border-6 border-white bg-[#FFF8E1]/95 px-8 py-5 shadow-2xl transition-transform ${
+            dragState?.nearTarget ? 'scale-108 ring-6 ring-[#F06292]' : ''
+          }`}
+        >
+          <PipiMascot
+            mood={celebratingItem ? 'cheering' : dragState?.nearTarget ? 'waving' : pipiMood}
+            size={155}
+            holdingEmoji={celebratingItem?.emoji || '🎉'}
+            onClick={() => audioEngine.speak(activeRound.prompt)}
+          />
+        </div>
+      );
+    }
+
+    // 'sort' (Toy Box / Market Cart with Goofy Robot)
+    return (
+      <div className="flex flex-col items-center">
+        <GoofyRobot
+          mood={celebratingItem ? 'happy' : robotMood}
+          size={130}
+          onClick={() => audioEngine.speak(activeRound.prompt)}
+        />
+        <div
+          className={`-mt-2 flex h-32 w-44 flex-col items-center justify-center rounded-[2.2rem] border-6 border-white bg-[#FFF3E0]/95 shadow-2xl transition-transform ${
+            dragState?.nearTarget ? 'scale-112 ring-6 ring-[#FFD54F]' : ''
+          }`}
+        >
+          <span className="text-6xl">{unit.id === 'u19-market' ? '🛒' : '📦'}</span>
+          {celebratingItem && (
+            <span className="animate-bounce">
+              <VocabVisual item={celebratingItem} className="text-2xl" />
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  if (!activeRound || !target) return null;
+
   return (
-    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden px-6 py-4">
+    <div
+      className="relative flex h-full w-full flex-col justify-between overflow-hidden px-6 pb-5"
+      style={{ paddingTop: 'max(28px, calc(env(safe-area-inset-top) + 10px))' }}
+    >
       <SceneBackdrop zone={unit.zone} />
       <ParticleBurst bursts={bursts} />
 
-      {/* Top Golden Star Progress Bar (Zero Text) */}
+      {/* Top Golden Star Progress Bar */}
       <div className="relative z-20 flex items-center justify-center gap-3 pt-1">
         {rounds.map((r, i) => (
           <div
-            key={`${r.id}-${i}`}
+            key={`${r.target.id}-${i}`}
             className={`flex h-11 w-11 items-center justify-center rounded-full border-4 text-xl transition-all ${
               i < roundIdx
                 ? 'border-white bg-[#FFD54F] shadow-lg'
@@ -254,60 +403,33 @@ export const PlayGame: React.FC<PlayGameProps> = ({
                 : 'border-white/75 bg-white/45 opacity-65'
             }`}
           >
-            {i < roundIdx ? '⭐' : i === roundIdx ? '🎯' : ''}
+            {i < roundIdx ? '⭐' : i === roundIdx ? (r.isReview ? '🔁' : '🎯') : ''}
           </div>
         ))}
       </div>
 
-      {/* Goofy Robot funny cameo overlay when child picks wrong item in Feed/Bubble mode */}
-      {showSillyRobot && unit.playMode !== 'sort' && (
+      {/* Goofy Robot funny cameo overlay when child picks wrong item */}
+      {showSillyRobot && activeMode !== 'sort' && (
         <div className="pointer-events-none absolute right-6 bottom-6 z-30 animate-pop-in">
           <GoofyRobot mood="silly" size={118} />
         </div>
       )}
 
-      {/* ==================== FEED OR SORT MODE (TRUE TOUCH DRAG + BEAR / ROBOT BASKET) ==================== */}
-      {unit.playMode === 'feed' || unit.playMode === 'sort' ? (
+      {/* ==================== DRAG MODES (FEED / DRESS / CARE / GIVE / SORT) ==================== */}
+      {isDragMode ? (
         <div className="relative z-10 flex w-full max-w-5xl flex-1 items-center justify-around gap-6 self-center">
-          {/* Left: Living Hungry Bear (Feed) OR Goofy Robot + Sorting Basket (Sort) */}
-          <div ref={bearRef} className="relative flex flex-col items-center">
-            {unit.playMode === 'feed' ? (
-              <HungryBear
-                state={bearState}
-                thoughtEmoji={target.emoji}
-                showThoughtHint={idleLevel >= 2}
-                onClick={() => audioEngine.speak(getPrompt(target))}
-              />
-            ) : (
-              <div className="flex flex-col items-center">
-                <GoofyRobot
-                  mood={celebratingItem ? 'happy' : robotMood}
-                  size={135}
-                  onClick={() => audioEngine.speak(getPrompt(target))}
-                />
-                <div
-                  className={`-mt-2 flex h-32 w-44 flex-col items-center justify-center rounded-[2.2rem] border-6 border-white bg-[#FFF3E0]/95 shadow-2xl transition-transform ${
-                    dragState?.nearBear ? 'scale-115 ring-6 ring-[#FFD54F]' : ''
-                  }`}
-                >
-                  <span className="text-6xl">{unit.id === 'u19-market' ? '🛒' : '📦'}</span>
-                  {celebratingItem && (
-                    <span className="text-2xl animate-bounce">{celebratingItem.emoji}</span>
-                  )}
-                </div>
-              </div>
-            )}
+          <div ref={dropZoneRef} className="relative flex flex-col items-center">
+            {renderDropReceiver()}
             <button
               type="button"
-              onClick={() => audioEngine.speak(getPrompt(target))}
-              className="jelly-btn mt-2 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl"
+              onClick={() => audioEngine.speak(activeRound.prompt)}
+              className="jelly-btn mt-3 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl"
               aria-label="Replay voice"
             >
               <Volume2 className="h-7 w-7" />
             </button>
           </div>
 
-          {/* Right: Storybook Picnic Blanket Tray with Finger-Draggable Items */}
           <div className="relative rounded-[3rem] border-8 border-white bg-[#FFF3E0]/92 p-7 shadow-2xl">
             <div className="grid grid-cols-2 gap-6">
               {options.map((item) => {
@@ -331,7 +453,9 @@ export const PlayGame: React.FC<PlayGameProps> = ({
                         isSolved ? 'scale-115 bg-[#E8F5E9] ring-6 ring-[#66BB6A]' : ''
                       } ${isBeingDragged ? 'opacity-25 scale-90' : ''}`}
                     >
-                      <span className="pointer-events-none text-7xl drop-shadow">{item.emoji}</span>
+                      <span className="pointer-events-none drop-shadow">
+                        <VocabVisual item={item} className="text-6xl" />
+                      </span>
                     </div>
 
                     {showHandGuide && (
@@ -348,33 +472,31 @@ export const PlayGame: React.FC<PlayGameProps> = ({
             </div>
           </div>
 
-          {/* Floating Dragged Item tracking child's finger in real time! */}
           {dragState?.moved && (
             <div
-              className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 text-8xl drop-shadow-2xl transition-transform"
+              className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 drop-shadow-2xl transition-transform"
               style={{
                 left: dragState.x,
                 top: dragState.y,
-                transform: `translate(-50%, -50%) scale(${dragState.nearBear ? 1.35 : 1.18})`,
+                transform: `translate(-50%, -50%) scale(${dragState.nearTarget ? 1.35 : 1.18})`,
               }}
             >
-              {dragState.item.emoji}
+              <VocabVisual item={dragState.item} className="text-7xl" />
             </div>
           )}
         </div>
       ) : (
-        /* ==================== BUBBLE MODE (FLOATING IRIDESCENT SKY BUBBLES) ==================== */
+        /* ==================== BUBBLE MODE ==================== */
         <div className="relative z-10 flex-1">
-          {/* Bottom-Left Pipi + Big Replay Speaker */}
           <div className="absolute bottom-4 left-6 z-20 flex flex-col items-center">
             <PipiMascot
               mood={pipiMood}
               size={145}
-              onClick={() => audioEngine.speak(getPrompt(target))}
+              onClick={() => audioEngine.speak(activeRound.prompt)}
             />
             <button
               type="button"
-              onClick={() => audioEngine.speak(getPrompt(target))}
+              onClick={() => audioEngine.speak(activeRound.prompt)}
               className="jelly-btn -mt-2 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl"
               aria-label="Replay voice"
             >
@@ -382,7 +504,6 @@ export const PlayGame: React.FC<PlayGameProps> = ({
             </button>
           </div>
 
-          {/* Floating Soap Bubbles scattered organically across the sky */}
           {options.map((item, idx) => {
             const pos = BUBBLE_POSITIONS[idx % BUBBLE_POSITIONS.length];
             const isTarget = item.id === target.id;
@@ -406,15 +527,12 @@ export const PlayGame: React.FC<PlayGameProps> = ({
                     isSolved ? 'scale-125 opacity-0 duration-300' : ''
                   }`}
                 >
-                  {/* Soap bubble specular highlight */}
                   <div className="pointer-events-none absolute top-4 left-6 h-7 w-11 -rotate-25 rounded-full bg-white/85" />
-                  <span className="text-7xl drop-shadow">{item.emoji}</span>
+                  <VocabVisual item={item} className="text-6xl drop-shadow" />
                 </button>
 
                 {showHandGuide && (
-                  <div
-                    className="pointer-events-none absolute -right-4 -bottom-4 z-20 text-5xl animate-bounce"
-                  >
+                  <div className="pointer-events-none absolute -right-4 -bottom-4 z-20 text-5xl animate-bounce">
                     👆
                   </div>
                 )}

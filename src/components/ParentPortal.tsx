@@ -14,10 +14,12 @@ import {
   CheckCircle2,
   Users,
   Trash2,
+  Upload,
 } from 'lucide-react';
-import { CURRICULUM_UNITS, STAGES } from '../data/curriculum';
-import { PersistedState, AppSettings, UserProfile } from '../store/useAppStore';
+import { CURRICULUM_UNITS, STAGES, getUnitLevels, getTotalCurriculumLevels } from '../data/curriculum';
+import { PersistedState, AppSettings, UserProfile, VoiceRecordingItem } from '../store/useAppStore';
 import { audioEngine } from '../engine/audioEngine';
+import { getRecordingBlob } from '../engine/mediaDb';
 import { OfflinePacksPanel } from './OfflinePacksPanel';
 
 interface ParentPortalProps {
@@ -30,6 +32,8 @@ interface ParentPortalProps {
   onResetProgress: () => void;
   onClearProfileData: (id: string) => void;
   onDeleteProfile: (id: string) => void;
+  onExportBackup: () => string;
+  onImportBackup: (json: string) => { ok: boolean; count: number; error?: string };
   onTriggerSleepPreview: () => void;
   onClose: () => void;
 }
@@ -46,6 +50,8 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
   onResetProgress,
   onClearProfileData,
   onDeleteProfile,
+  onExportBackup,
+  onImportBackup,
   onTriggerSleepPreview,
   onClose,
 }) => {
@@ -53,38 +59,81 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
   const [radioPlaying, setRadioPlaying] = useState(false);
   const [radioUnitIdx, setRadioUnitIdx] = useState(0);
   const [sleepTimerMin, setSleepTimerMin] = useState<number>(15);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const radioCancelRef = useRef(false);
+  const sleepTimerRef = useRef<number | null>(null);
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlsRef = useRef<string[]>([]);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
       radioCancelRef.current = true;
+      if (sleepTimerRef.current !== null) clearTimeout(sleepTimerRef.current);
+      audioEngine.suspendBgm(false);
       audioEngine.stopSpeech();
+      objectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      objectUrlsRef.current = [];
     };
   }, []);
 
+  const totalCurriculumLevels = getTotalCurriculumLevels();
   const totalCompletedLevels = Object.values(state.completedLevels).reduce(
     (sum, list) => sum + list.length,
     0
   );
   const masteredWords = Object.entries(state.wordMastery).sort((a, b) => b[1] - a[1]);
 
-  // Recommend a parent tip from the most recent active unit
+  // True Last-7-Days Event-Based Evidence Summary!
+  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const weekEvents = (state.learningEvents || []).filter((e) => e.ts >= sevenDaysAgo);
+  const weekIndependentWords = Array.from(
+    new Set(weekEvents.filter((e) => e.kind === 'identified_independent').map((e) => e.word))
+  );
+  const weekHintedWords = Array.from(
+    new Set(
+      weekEvents
+        .filter((e) => e.kind === 'identified_with_hint' && !weekIndependentWords.includes(e.word))
+        .map((e) => e.word)
+    )
+  );
+  const weekVoiceRecognized = weekEvents.filter((e) => e.kind === 'voice_recognized').length;
+  const weekVoiceAttempts = weekEvents.filter((e) => e.kind === 'voice_attempt').length;
+  const weekRhythmClaps = weekEvents.filter((e) => e.kind === 'rhythm_clap').length;
+  const realAudioCount = state.recordings.filter((r) => r.hasAudio).length;
+
   const activeUnit =
-    CURRICULUM_UNITS.find((u) => (state.completedLevels[u.id]?.length || 0) < 5) ||
+    CURRICULUM_UNITS.find((u) => (state.completedLevels[u.id]?.length || 0) < getUnitLevels(u).length) ||
     CURRICULUM_UNITS[0];
 
+  const stopRadio = () => {
+    radioCancelRef.current = true;
+    if (sleepTimerRef.current !== null) {
+      clearTimeout(sleepTimerRef.current);
+      sleepTimerRef.current = null;
+    }
+    setRadioPlaying(false);
+    audioEngine.suspendBgm(false);
+    audioEngine.stopSpeech();
+  };
+
   const startRadio = (startIdx: number) => {
+    stopRadio();
     radioCancelRef.current = false;
     setRadioPlaying(true);
     setRadioUnitIdx(startIdx);
+    audioEngine.suspendBgm(true);
+
+    // Actually enforce the selected sleepTimerMin!
+    sleepTimerRef.current = window.setTimeout(() => {
+      stopRadio();
+    }, sleepTimerMin * 60 * 1000);
 
     const playUnit = (idx: number) => {
       if (radioCancelRef.current) return;
       const unit = CURRICULUM_UNITS[idx % CURRICULUM_UNITS.length];
       setRadioUnitIdx(idx % CURRICULUM_UNITS.length);
 
-      // Media Session metadata for iPad lock-screen playback controls
       if ('mediaSession' in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
           title: `${unit.title} · Rhyme & Story`,
@@ -93,10 +142,12 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
         });
       }
 
-      const fullScript = `${unit.title}. ${unit.storyIntro} ${unit.chant.join(' ')}`;
-      audioEngine.speak(fullScript, {
+      // Play verified pre-generated segments sequentially -> 100% offline MP3 cache hits!
+      const segments = [unit.storyIntro, ...unit.chant];
+      audioEngine.speakSequence(segments, {
         rate: 0.86,
         pitch: 1.12,
+        gapMs: 320,
         onEnd: () => {
           if (!radioCancelRef.current) {
             setTimeout(() => playUnit(idx + 1), 900);
@@ -107,20 +158,70 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
     playUnit(startIdx);
   };
 
-  const stopRadio = () => {
-    radioCancelRef.current = true;
-    setRadioPlaying(false);
-    audioEngine.stopSpeech();
+  const playVoiceClip = async (rec: VoiceRecordingItem) => {
+    if (!rec.hasAudio) {
+      audioEngine.speak(rec.sentence);
+      return;
+    }
+    if (rec.audioBlobKey) {
+      const blob = await getRecordingBlob(rec.audioBlobKey);
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        objectUrlsRef.current.push(url);
+        if (!voiceAudioRef.current) voiceAudioRef.current = new Audio();
+        voiceAudioRef.current.src = url;
+        voiceAudioRef.current.play().catch(() => {});
+        return;
+      }
+    }
+    if (rec.audioDataUrl) {
+      if (!voiceAudioRef.current) voiceAudioRef.current = new Audio();
+      voiceAudioRef.current.src = rec.audioDataUrl;
+      voiceAudioRef.current.play().catch(() => {});
+    }
   };
 
-  const playVoiceClip = (dataUrl: string | null, sentence: string) => {
-    if (dataUrl) {
-      if (!voiceAudioRef.current) voiceAudioRef.current = new Audio();
-      voiceAudioRef.current.src = dataUrl;
-      voiceAudioRef.current.play().catch(() => audioEngine.speak(sentence));
-    } else {
-      audioEngine.speak(sentence);
+  const downloadVoiceClip = async (rec: VoiceRecordingItem) => {
+    let url = rec.audioDataUrl || null;
+    if (rec.audioBlobKey) {
+      const blob = await getRecordingBlob(rec.audioBlobKey);
+      if (blob) {
+        url = URL.createObjectURL(blob);
+        objectUrlsRef.current.push(url);
+      }
     }
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pipi-voice-${rec.id}.webm`;
+    a.click();
+  };
+
+  const handleExportJson = () => {
+    const json = onExportBackup();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    objectUrlsRef.current.push(url);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pipi-island-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setBackupNotice('已导出学习进度备份文件（JSON）。');
+  };
+
+  const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      const res = onImportBackup(text);
+      setBackupNotice(
+        res.ok ? `已成功恢复 ${res.count} 位小朋友的学习档案！` : res.error || '导入失败。'
+      );
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
@@ -156,8 +257,8 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
             皮皮英语岛 · 家长专区（{profileAvatar} {profileName}）
           </h1>
         </div>
-        <span className="rounded-full bg-[#E9F3E4] px-3 py-1 text-xs font-bold text-[#2E7D32]">
-          已符合 Kids Category 儿童隐私合规
+        <span className="rounded-full bg-[#FAF6EE] px-3 py-1 text-xs font-bold text-[#7A7267]">
+          本设备本地档案 · 零第三方广告
         </span>
       </header>
 
@@ -193,7 +294,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
                   </div>
                 </div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm">
-                  <div className="text-xs font-bold text-[#7A7267]">自信开口次数</div>
+                  <div className="text-xs font-bold text-[#7A7267]">真实开口 / 原声记录</div>
                   <div className="mt-1 text-3xl font-black text-[#4FC3F7]">
                     {state.speakCount} <span className="text-base">次</span>
                   </div>
@@ -201,13 +302,54 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
                 <div className="rounded-3xl bg-white p-5 shadow-sm">
                   <div className="text-xs font-bold text-[#7A7267]">已完成互动关卡</div>
                   <div className="mt-1 text-3xl font-black text-[#66BB6A]">
-                    {totalCompletedLevels} <span className="text-base">/ 120</span>
+                    {totalCompletedLevels} <span className="text-base">/ {totalCurriculumLevels}</span>
                   </div>
                 </div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm">
-                  <div className="text-xs font-bold text-[#7A7267]">累计获得星星</div>
-                  <div className="mt-1 text-3xl font-black text-[#FFB74D]">⭐ {state.stars}</div>
+                  <div className="text-xs font-bold text-[#7A7267]">已保存原声作品</div>
+                  <div className="mt-1 text-3xl font-black text-[#FFB74D]">🎙️ {realAudioCount}</div>
                 </div>
+              </div>
+
+              {/* Truthful Last-7-Days Evidence Card */}
+              <div className="rounded-3xl bg-white p-5 shadow-sm space-y-3">
+                <h3 className="text-base font-black">📊 近 7 天真实学习证据（按事件统计）</h3>
+                {weekEvents.length === 0 ? (
+                  <p className="text-sm text-[#7A7267]">
+                    近 7 天暂无学习记录。完成听辨、节拍或开口任务后，这里会如实区分「独立听懂」「提示后完成」「主动发声」等证据。
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                    <div className="rounded-2xl bg-[#E8F5E9] p-3.5">
+                      <div className="font-black text-[#1B5E20]">
+                        ✓ 无提示独立听辨成功（{weekIndependentWords.length} 词）
+                      </div>
+                      <div className="mt-1 text-xs text-[#2E7D32]">
+                        {weekIndependentWords.length > 0 ? weekIndependentWords.join('、') : '暂未记录'}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-[#FFF8E1] p-3.5">
+                      <div className="font-black text-[#E65100]">
+                        💡 提示后辨认成功（可再巩固 {weekHintedWords.length} 词）
+                      </div>
+                      <div className="mt-1 text-xs text-[#795548]">
+                        {weekHintedWords.length > 0 ? weekHintedWords.join('、') : '暂无需要重点复习的词'}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-[#E8F6FD] p-3.5">
+                      <div className="font-black text-[#0277BD]">🎤 本周主动发声与识别</div>
+                      <div className="mt-1 text-xs text-[#37474F]">
+                        语音识别命中 {weekVoiceRecognized} 次 · 检测到主动发声 {weekVoiceAttempts} 次 · 音节拍手 {weekRhythmClaps} 次
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-[#F3E5F5] p-3.5">
+                      <div className="font-black text-[#6A1B9A]">⭐ 累计星星与探索</div>
+                      <div className="mt-1 text-xs text-[#4A148C]">
+                        已获得 {state.stars} 颗星星 · 近 7 天共记录 {weekEvents.length} 次有效学习事件
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Parent-child daily tip */}
@@ -229,7 +371,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
                       (acc, u) => acc + (state.completedLevels[u.id]?.length || 0),
                       0
                     );
-                    const total = unitsInStage.length * 5;
+                    const total = unitsInStage.reduce((acc, u) => acc + getUnitLevels(u).length, 0);
                     const pct = Math.round((done / total) * 100);
                     return (
                       <div key={st.id}>
@@ -276,14 +418,14 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
             </div>
           )}
 
-          {/* TAB 2: VOICE GALLERY */}
+          {/* TAB 2: VOICE & SCENE ARTIFACT GALLERY */}
           {tab === 'voices' && (
             <div className="mx-auto max-w-4xl space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-xl font-black">宝贝原声馆</h2>
+                  <h2 className="text-xl font-black">宝贝作品与原声馆</h2>
                   <p className="text-sm text-[#7A7267]">
-                    记录孩子在「第 4 关 · 小剧场配音明信片」中录制的珍贵童声（仅本地存储，保护儿童声纹隐私）
+                    真实保存孩子布置的场景明信片与原声录音（音频以二进制 Blob 存于本机 IndexedDB，绝不伪造录音）
                   </p>
                 </div>
               </div>
@@ -291,49 +433,74 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
               {state.recordings.length === 0 ? (
                 <div className="rounded-3xl bg-white p-10 text-center shadow-sm">
                   <div className="text-5xl">🎙️</div>
-                  <p className="mt-3 text-base font-bold text-[#5C544B]">还没有录制原声作品</p>
+                  <p className="mt-3 text-base font-bold text-[#5C544B]">还没有保存作品</p>
                   <p className="mt-1 text-sm text-[#7A7267]">
-                    带宝贝玩任意主题的第 4 关「My Postcard」并点击 Record Voice，作品就会保存在这里！
+                    完成任意主题的「小剧场漫画」后，孩子的场景画作和原声录音就会保存在这里！
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {state.recordings.map((rec) => (
                     <div
                       key={rec.id}
-                      className="flex items-center justify-between rounded-3xl bg-white p-4 shadow-sm"
+                      className="flex flex-col justify-between gap-3 rounded-3xl bg-white p-4 shadow-sm"
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FAF6EE] text-3xl">
-                          {rec.emoji}
-                        </span>
-                        <div>
-                          <div className="text-base font-black">“{rec.sentence}”</div>
-                          <div className="text-xs text-[#7A7267]">
-                            {rec.unitTitle} · {rec.createdAt}
+                      {/* Mini preview of child's saved scene artwork */}
+                      {rec.sceneItems && rec.sceneItems.length > 0 && (
+                        <div className="relative h-24 w-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#E1F5FE] via-[#FFFDF7] to-[#DCEDC8] border-2 border-[#EFEAE2]">
+                          {rec.sceneItems.map((si, idx) => (
+                            <span
+                              key={`${si.id}-${idx}`}
+                              style={{ left: `${si.x}%`, top: `${si.y}%` }}
+                              className="absolute -translate-x-1/2 -translate-y-1/2 text-3xl"
+                            >
+                              {si.emoji}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          {rec.panel1Question && (
+                            <div className="text-xs font-bold text-[#7A7267]">
+                              问：“{rec.panel1Question}”
+                            </div>
+                          )}
+                          <div className="truncate text-base font-black">答：“{rec.sentence}”</div>
+                          <div className="mt-0.5 flex items-center gap-2 text-xs text-[#7A7267]">
+                            <span>{rec.unitTitle}</span>
+                            <span>·</span>
+                            <span
+                              className={
+                                rec.hasAudio ? 'font-bold text-[#2E7D32]' : 'text-[#8D6E63]'
+                              }
+                            >
+                              {rec.hasAudio ? '🎙️ 含真实原声' : '🖼️ 纯画面作品（未录音）'}
+                            </span>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => playVoiceClip(rec.audioDataUrl, rec.sentence)}
-                          className="jelly-btn flex h-11 w-11 items-center justify-center rounded-full bg-[#4FC3F7] text-white shadow"
-                          title="播放"
-                        >
-                          <Play className="h-5 w-5 fill-current" />
-                        </button>
-                        {rec.audioDataUrl && (
-                          <a
-                            href={rec.audioDataUrl}
-                            download={`pipi-voice-${rec.id}.webm`}
-                            className="jelly-btn flex h-11 w-11 items-center justify-center rounded-full bg-[#FAF6EE] text-[#5C544B]"
-                            title="下载保存"
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => playVoiceClip(rec)}
+                            className="jelly-btn flex h-11 w-11 items-center justify-center rounded-full bg-[#4FC3F7] text-white shadow"
+                            title={rec.hasAudio ? '播放宝贝原声' : '朗读句型示范'}
                           >
-                            <Download className="h-5 w-5" />
-                          </a>
-                        )}
+                            <Play className="h-5 w-5 fill-current" />
+                          </button>
+                          {rec.hasAudio && (
+                            <button
+                              type="button"
+                              onClick={() => downloadVoiceClip(rec)}
+                              className="jelly-btn flex h-11 w-11 items-center justify-center rounded-full bg-[#FAF6EE] text-[#5C544B]"
+                              title="导出原声音频"
+                            >
+                              <Download className="h-5 w-5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -574,6 +741,19 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
 
                 <div className="flex items-center justify-between border-b border-[#F0ECE4] pb-4">
                   <div>
+                    <div className="font-extrabold">减少画面动效（专注护眼模式）</div>
+                    <div className="text-xs text-[#7A7267]">关闭背景常驻漂浮与呼吸动画，让注意力聚焦当前学习目标</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={state.settings.reducedMotion}
+                    onChange={(e) => onUpdateSettings({ reducedMotion: e.target.checked })}
+                    className="h-6 w-6 accent-[#4FC3F7]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between border-b border-[#F0ECE4] pb-4">
+                  <div>
                     <div className="font-extrabold">体验模式：一键解锁全部 24 主题单元</div>
                     <div className="text-xs text-[#7A7267]">关闭后恢复 Freemium 逐关解锁模式（前 2 单元免费）</div>
                   </div>
@@ -612,15 +792,49 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
             </div>
           )}
 
-          {/* TAB 5: USER PROFILES & CACHE MANAGEMENT */}
+          {/* TAB 5: USER PROFILES, BACKUP & CACHE MANAGEMENT */}
           {tab === 'users' && (
             <div className="mx-auto max-w-4xl space-y-4">
-              <div>
-                <h2 className="text-xl font-black">👥 用户档案与缓存数据管理</h2>
-                <p className="text-sm text-[#7A7267]">
-                  可单独清除任意指定小朋友的学习进度、原声录音与树屋缓存，或彻底删除指定用户档案
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-black">👥 本设备用户档案与备份管理</h2>
+                  <p className="text-sm text-[#7A7267]">
+                    所有档案均保存在当前设备本地（不跨设备自动同步），可导出 JSON 备份或在下方清理指定用户
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="jelly-btn flex items-center gap-1.5 rounded-2xl bg-[#E8F6FD] px-4 py-2.5 text-sm font-black text-[#0277BD]"
+                  >
+                    <Download className="h-4 w-4" />
+                    导出备份
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => importInputRef.current?.click()}
+                    className="jelly-btn flex items-center gap-1.5 rounded-2xl bg-[#E8F5E9] px-4 py-2.5 text-sm font-black text-[#2E7D32]"
+                  >
+                    <Upload className="h-4 w-4" />
+                    恢复备份
+                  </button>
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept="application/json"
+                    onChange={handleImportJson}
+                    className="hidden"
+                  />
+                </div>
               </div>
+
+              {backupNotice && (
+                <div className="rounded-2xl bg-[#FFF8E1] px-4 py-2.5 text-xs font-extrabold text-[#E65100]">
+                  {backupNotice}
+                </div>
+              )}
 
               <div className="space-y-3">
                 {profiles.map((p) => {
@@ -650,7 +864,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
                             )}
                           </div>
                           <div className="mt-0.5 text-xs font-bold text-[#7A7267]">
-                            ⭐ {p.data.stars} 颗星 · 已完成 {doneCount}/120 关 · 原声录音 {p.data.recordings.length} 条 · 创建于 {p.createdAt}
+                            ⭐ {p.data.stars} 颗星 · 已完成 {doneCount}/{totalCurriculumLevels} 关 · 真实原声 {p.data.recordings.filter((r) => r.hasAudio).length} 条 · 创建于 {p.createdAt}
                           </div>
                         </div>
                       </div>
@@ -726,11 +940,11 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
               </div>
 
               <div className="rounded-3xl bg-white p-6 shadow-sm space-y-2 text-sm text-[#5C544B]">
-                <h3 className="text-base font-black text-[#3E3A35]">🛡️ 儿童隐私与 App Store Kids Category 合规声明</h3>
-                <p>• <strong>零第三方广告与跨应用追踪</strong>：不含任何广告 SDK 或 IDFA 追踪代码。</p>
-                <p>• <strong>本地化数据存储</strong>：学习进度与宝贝原声录音均默认保存在当前设备本地（localStorage），不上传儿童生物声纹。</p>
-                <p>• <strong>严格家长门保护</strong>：所有外部设置、数据重置与商业化页面均受成人验证保护。</p>
-                <p>• <strong>iPad PWA 支持</strong>：在 iPad Safari 点击「分享 → 添加到主屏幕」，即可全屏横屏运行，获得原生 App 级体验。</p>
+                <h3 className="text-base font-black text-[#3E3A35]">🛡️ 数据与隐私使用说明（实事求是声明）</h3>
+                <p>• <strong>无第三方广告与追踪 SDK</strong>：当前 Web 应用不接入广告网络或跨站追踪脚本。</p>
+                <p>• <strong>本设备本地存储</strong>：学习进度存储在当前设备的 <code>localStorage</code>，宝贝真实录音以二进制形式存储在当前设备的 <code>IndexedDB</code>，不上传至本应用自有服务器。</p>
+                <p>• <strong>在线语音识别说明</strong>：在联网环境下，浏览器内置的 <code>Web Speech API</code> 可能会将实时语音发送至设备系统或浏览器厂商（如 Apple/Google）的识别服务；若希望完全不联网处理语音，可在飞行模式下离线运行或直接选择「先听示范继续」。</p>
+                <p>• <strong>家长门保护范围</strong>：删除用户、清空学习进度、清空离线缓存、调整护眼时长与解除晚安休息遮罩均需通过家长验证。</p>
               </div>
             </div>
           )}

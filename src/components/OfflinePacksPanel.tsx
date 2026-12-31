@@ -24,7 +24,13 @@ import {
   clearAllOfflineAudio,
 } from '../engine/offlinePackManager';
 
-export const OfflinePacksPanel: React.FC = () => {
+interface OfflinePacksPanelProps {
+  allowDestructive?: boolean;
+}
+
+export const OfflinePacksPanel: React.FC<OfflinePacksPanelProps> = ({
+  allowDestructive = true,
+}) => {
   const [packs, setPacks] = useState<OfflineUnitPack[]>([]);
   const [statuses, setStatuses] = useState<Record<string, PackStatus>>({});
   const [shellStatus, setShellStatus] = useState<AppShellStatus | null>(null);
@@ -241,6 +247,30 @@ export const OfflinePacksPanel: React.FC = () => {
             </button>
           )}
         </div>
+
+        {/* Honest Offline Capability Matrix */}
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+          <div className="rounded-xl bg-white/80 p-2.5">
+            <div className="font-black text-[#2E7D32]">
+              {shellStatus?.ready ? '✓ 应用离线启动' : '⏳ 应用离线启动'}
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#6E655B]">添加到 iPad 主屏幕后断网可打开</div>
+          </div>
+          <div className="rounded-xl bg-white/80 p-2.5">
+            <div className="font-black text-[#2E7D32]">
+              {allPacksDone ? '✓ 课程语音与游戏' : `⏳ 课程语音 (${completedPacks}/${packs.length})`}
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#6E655B]">已下载小包可完全离线播放</div>
+          </div>
+          <div className="rounded-xl bg-white/80 p-2.5">
+            <div className="font-black text-[#2E7D32]">✓ 宝贝原声录音</div>
+            <div className="mt-0.5 text-[11px] text-[#6E655B]">存于本机 IndexedDB，断网可录可听</div>
+          </div>
+          <div className="rounded-xl bg-white/80 p-2.5">
+            <div className="font-black text-[#E65100]">ℹ 单词语音识别(ASR)</div>
+            <div className="mt-0.5 text-[11px] text-[#6E655B]">多数设备需联网；断网时自动切本地音量检测</div>
+          </div>
+        </div>
       </div>
 
       {/* Summary & Batch Controls */}
@@ -250,7 +280,7 @@ export const OfflinePacksPanel: React.FC = () => {
             分包语音下载管理（{cachedMB} MB / {totalMB} MB）
           </div>
           <div className="text-xs font-bold text-[#7A7267]">
-            共 25 个独立小包（每包约 1.2～1.5 MB），下载中随时可暂停，断网重启后自动从断点继续
+            共 25 个独立小包（每包约 1.2～1.5 MB），支持按文件断点续传（已缓存音频自动跳过）
           </div>
         </div>
 
@@ -280,14 +310,16 @@ export const OfflinePacksPanel: React.FC = () => {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={handleClearAll}
-            className="jelly-btn flex items-center gap-1.5 rounded-2xl bg-[#FFEBEE] px-4 py-2.5 text-sm font-black text-[#D32F2F]"
-          >
-            <Trash2 className="h-4 w-4" />
-            清空缓存
-          </button>
+          {allowDestructive && (
+            <button
+              type="button"
+              onClick={handleClearAll}
+              className="jelly-btn flex items-center gap-1.5 rounded-2xl bg-[#FFEBEE] px-4 py-2.5 text-sm font-black text-[#D32F2F]"
+            >
+              <Trash2 className="h-4 w-4" />
+              清空缓存
+            </button>
+          )}
         </div>
       </div>
 
@@ -326,14 +358,16 @@ export const OfflinePacksPanel: React.FC = () => {
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         已离线
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePack(pack)}
-                        className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F2EC] text-[#7A7267] hover:bg-[#FFEBEE] hover:text-[#D32F2F]"
-                        title="删除该离线小包"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {allowDestructive && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePack(pack)}
+                          className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F2EC] text-[#7A7267] hover:bg-[#FFEBEE] hover:text-[#D32F2F]"
+                          title="删除该离线小包"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </>
                   ) : isDownloading ? (
                     <button

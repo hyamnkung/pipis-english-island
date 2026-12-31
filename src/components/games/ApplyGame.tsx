@@ -1,23 +1,34 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Check, Volume2, ArrowRight } from 'lucide-react';
-import { CurriculumUnit, VocabItem, getApplySentence } from '../../data/curriculum';
+import {
+  CurriculumUnit,
+  VocabItem,
+  getApplySentence,
+  getComicReplySentence,
+} from '../../data/curriculum';
+import { LearningEventKind, SceneItemSnapshot } from '../../store/useAppStore';
 import { audioEngine } from '../../engine/audioEngine';
 import { VoiceRecorder } from '../../engine/speechEngine';
+import { saveRecordingBlob } from '../../engine/mediaDb';
 import { PipiMascot } from '../PipiMascot';
 import { HungryBear } from '../HungryBear';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { MicControl, MicPhase } from '../MicControl';
+import { VocabVisual } from '../VocabVisual';
 
 interface ApplyGameProps {
   unit: CurriculumUnit;
-  onWordSpoken: (word: string) => void;
+  onLogEvent: (word: string, kind: LearningEventKind) => void;
   onSaveRecording: (data: {
     unitId: string;
     unitTitle: string;
+    panel1Question: string;
     sentence: string;
     emoji: string;
-    audioDataUrl: string | null;
+    hasAudio: boolean;
+    audioBlobKey?: string;
+    sceneItems: SceneItemSnapshot[];
   }) => void;
   onComplete: () => void;
 }
@@ -25,14 +36,15 @@ interface ApplyGameProps {
 interface PlacedSceneItem {
   uid: string;
   item: VocabItem;
-  x: number; // % 12..88
-  y: number; // % 22..78
+  x: number;
+  y: number;
 }
 
 // Template 6 (Free-Drag Build-a-Scene) + Template 8 (2-Panel Comic Mini Dubbing Theater)
+// Strictly truthful: NEVER fakes a recording if mic fails; stores real Blob in IndexedDB + full scene layout!
 export const ApplyGame: React.FC<ApplyGameProps> = ({
   unit,
-  onWordSpoken,
+  onLogEvent,
   onSaveRecording,
   onComplete,
 }) => {
@@ -42,9 +54,12 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
   ]);
   const [draggingUid, setDraggingUid] = useState<string | null>(null);
   const [micPhase, setMicPhase] = useState<MicPhase>('waiting');
+  const [micError, setMicError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [volume, setVolume] = useState(0);
-  const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
+  const [recordedObjectUrl, setRecordedObjectUrl] = useState<string | null>(null);
   const [hasRecorded, setHasRecorded] = useState(false);
+  const [savedArtifact, setSavedArtifact] = useState(false);
   const [activeComicPanel, setActiveComicPanel] = useState<0 | 1 | 2>(0);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
   const isRecording = micPhase === 'listening';
@@ -54,8 +69,9 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
   const primaryWord = placed[placed.length - 1]?.item || unit.words[0];
-  const dubbingSentence = getApplySentence(unit, primaryWord);
+  const dubbingSentence = getComicReplySentence(unit, primaryWord);
   const panel1Question = unit.comicQuestion;
+  const panel1Speaker = unit.comicSpeaker || 'bear';
 
   const [isPlayingComic, setIsPlayingComic] = useState(false);
 
@@ -66,10 +82,18 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
   };
 
   useEffect(() => {
+    return () => {
+      if (recordedObjectUrl) URL.revokeObjectURL(recordedObjectUrl);
+    };
+  }, [recordedObjectUrl]);
+
+  useEffect(() => {
     if (phase === 'scene') {
       audioEngine.speak(`Make your postcard! Tap items and record your voice: ${dubbingSentence}`);
     } else {
       setActiveComicPanel(1);
+      setMicError(null);
+      setSaveError(null);
       setMicPhase('waiting');
       audioEngine.speak(panel1Question, {
         onEnd: () => {
@@ -80,9 +104,18 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
     }
     return () => {
       audioEngine.stopSpeech();
-      recorderRef.current?.stop();
+      recorderRef.current?.cancel();
     };
   }, [phase, unit, panel1Question]);
+
+  const toSceneSnapshot = (): SceneItemSnapshot[] =>
+    placed.map((p) => ({
+      id: p.item.id,
+      emoji: p.item.emoji,
+      word: p.item.word,
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+    }));
 
   const handleAddItem = (item: VocabItem) => {
     audioEngine.unlock();
@@ -102,7 +135,7 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
     setPlaced((prev) => prev.map((p) => (p.uid === draggingUid ? { ...p, x, y } : p)));
   };
 
-  const playFullComic = (url: string | null) => {
+  const playFullComic = (objectUrl: string | null) => {
     setIsPlayingComic(true);
     setActiveComicPanel(1);
     audioEngine.speak(panel1Question, {
@@ -112,14 +145,14 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
           setActiveComicPanel(0);
           setIsPlayingComic(false);
         };
-        if (url) {
+        if (objectUrl) {
           if (!audioPlayerRef.current) audioPlayerRef.current = new Audio();
-          audioPlayerRef.current.src = url;
+          audioPlayerRef.current.src = objectUrl;
           audioPlayerRef.current.onended = finishPlay;
-          audioPlayerRef.current.play().catch(() => {
-            audioEngine.speak(dubbingSentence, { onEnd: finishPlay });
-          });
+          audioPlayerRef.current.onerror = finishPlay;
+          audioPlayerRef.current.play().catch(finishPlay);
         } else {
+          // Clearly demo playback only when no real recording exists
           audioEngine.speak(dubbingSentence, { onEnd: finishPlay });
         }
       },
@@ -129,66 +162,104 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
   const handleStartRecord = async () => {
     audioEngine.unlock();
     audioEngine.stopSpeech();
+    setMicError(null);
+    setSaveError(null);
     setMicPhase('starting');
     setActiveComicPanel(2);
+
     const rec = new VoiceRecorder();
     recorderRef.current = rec;
-    const ok = await rec.start((lvl) => setVolume(lvl));
-    if (ok) {
+    const result = await rec.start((lvl) => setVolume(lvl));
+
+    if (result.ok) {
       setMicPhase('listening');
       audioEngine.playMicReadyDing();
     } else {
-      setMicPhase('listening');
-      audioEngine.playMicReadyDing();
-      setTimeout(() => {
-        setMicPhase('ready');
-        setVolume(0);
-        setHasRecorded(true);
-        audioEngine.playMagicSparkle();
-        spawnBurst(68, 48);
-        onWordSpoken(primaryWord.word);
-        onSaveRecording({
-          unitId: unit.id,
-          unitTitle: unit.title,
-          sentence: dubbingSentence,
-          emoji: primaryWord.emoji,
-          audioDataUrl: null,
-        });
-        playFullComic(null);
-      }, 1700);
+      // HONEST FAILURE: Never fake recording or save null audio!
+      setMicPhase('error');
+      setVolume(0);
+      setMicError(
+        result.reason === 'denied'
+          ? '未获得麦克风权限，无法录制原声。可允许权限后重试，或直接点「完成绘本」保存你的场景作品。'
+          : '当前浏览器不支持录音，可以直接点「完成绘本」保存你的场景作品。'
+      );
     }
   };
 
   const handleStopRecord = async () => {
     if (!recorderRef.current) return;
     audioEngine.playMicStopChime();
-    const dataUrl = await recorderRef.current.stop();
+    const blob = await recorderRef.current.stopBlob();
     setMicPhase('ready');
     setVolume(0);
-    setRecordedUrl(dataUrl);
+
+    if (!blob) {
+      setMicPhase('error');
+      setMicError('刚才没有采集到声音，请再点话筒试一次。');
+      return;
+    }
+
+    const blobKey = `rec-${unit.id}-${Date.now()}`;
+    try {
+      await saveRecordingBlob(blobKey, blob);
+    } catch {
+      setSaveError('原声保存到设备存储失败，请检查可用空间。');
+      return;
+    }
+
+    if (recordedObjectUrl) URL.revokeObjectURL(recordedObjectUrl);
+    const objUrl = URL.createObjectURL(blob);
+    setRecordedObjectUrl(objUrl);
     setHasRecorded(true);
+    setSavedArtifact(true);
     audioEngine.playMagicSparkle();
     spawnBurst(68, 48);
-    onWordSpoken(primaryWord.word);
+
+    onLogEvent(primaryWord.word, 'recording_saved');
     onSaveRecording({
       unitId: unit.id,
       unitTitle: unit.title,
+      panel1Question,
       sentence: dubbingSentence,
       emoji: primaryWord.emoji,
-      audioDataUrl: dataUrl,
+      hasAudio: true,
+      audioBlobKey: blobKey,
+      sceneItems: toSceneSnapshot(),
     });
-    setTimeout(() => playFullComic(dataUrl), 400);
+
+    setTimeout(() => playFullComic(objUrl), 400);
+  };
+
+  const handleFinishUnit = () => {
+    // If child finished without recording audio, honestly save the visual scene postcard (hasAudio: false)
+    if (!savedArtifact) {
+      onSaveRecording({
+        unitId: unit.id,
+        unitTitle: unit.title,
+        panel1Question,
+        sentence: dubbingSentence,
+        emoji: primaryWord.emoji,
+        hasAudio: false,
+        sceneItems: toSceneSnapshot(),
+      });
+      setSavedArtifact(true);
+    }
+    audioEngine.playFanfare();
+    onComplete();
   };
 
   // ==================== PHASE 2: 2-PANEL COMIC MINI DUBBING THEATER ====================
   if (phase === 'comic') {
     return (
-      <div className="relative flex h-full w-full flex-col justify-between overflow-hidden px-6 py-4">
+      <div
+        className="relative flex h-full w-full flex-col justify-between overflow-hidden px-6 pb-5"
+        style={{ paddingTop: 'max(28px, calc(env(safe-area-inset-top) + 10px))' }}
+      >
         <SceneBackdrop zone={unit.zone} />
         <ParticleBurst bursts={bursts} />
 
         {/* Clear Top Step Banner */}
-        <div className="relative z-10 flex justify-center pt-1">
+        <div className="relative z-10 flex flex-col items-center gap-2 pt-1">
           <div className="flex items-center gap-2.5 rounded-full border-4 border-white bg-white/95 px-6 py-2 text-lg font-black text-[#3E3A35] shadow-lg">
             <span>
               {isPlayingComic
@@ -196,28 +267,35 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
                 : isRecording
                 ? '🎙️'
                 : activeComicPanel === 1
-                ? '🐻'
+                ? panel1Speaker === 'pipi'
+                  ? '🦊'
+                  : '🐻'
                 : hasRecorded
                 ? '⭐'
                 : '👉'}
             </span>
             <span>
               {isPlayingComic
-                ? 'Playing Your 2-Panel Cartoon!'
+                ? '正在播放你的双格动画！'
                 : isRecording
-                ? `Say: “${dubbingSentence}”`
+                ? `请说出：“${dubbingSentence}”`
                 : activeComicPanel === 1
-                ? 'Step 1: Listen to Bear!'
+                ? '第 1 步：先听小伙伴说话'
                 : hasRecorded
-                ? 'Awesome! Replay or Finish!'
-                : `Step 2: Your Turn! Reply “${dubbingSentence}”`}
+                ? '太棒了！可以回放或完成绘本'
+                : `第 2 步：轮到你回复 “${dubbingSentence}”`}
             </span>
           </div>
+          {saveError && (
+            <div className="rounded-full bg-[#FFEBEE] px-4 py-1 text-xs font-extrabold text-[#C62828] shadow">
+              {saveError}
+            </div>
+          )}
         </div>
 
         {/* 2-Panel Animated Comic Strip */}
         <div className="relative z-10 flex w-full max-w-5xl flex-1 items-center justify-center gap-6 self-center">
-          {/* Panel 1: Bear asks a unit-matched question */}
+          {/* Panel 1: Matched Speaker (Pipi or Bear) */}
           <button
             type="button"
             onClick={() => {
@@ -237,14 +315,18 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
               <Volume2 className="h-5 w-5 text-[#FF8A65]" />
               <span>“{panel1Question}”</span>
             </div>
-            <div className="-mt-4 scale-75">
-              <HungryBear state={activeComicPanel === 1 ? 'eager' : 'idle'} />
-            </div>
+            {panel1Speaker === 'pipi' ? (
+              <PipiMascot mood={activeComicPanel === 1 ? 'waving' : 'happy'} size={145} />
+            ) : (
+              <div className="-mt-4 scale-75">
+                <HungryBear state={activeComicPanel === 1 ? 'eager' : 'idle'} />
+              </div>
+            )}
           </button>
 
           <div className="hidden text-4xl font-black text-white drop-shadow md:block">➜</div>
 
-          {/* Panel 2: Child's Dubbing Reply */}
+          {/* Panel 2: Child's Voluntary Dubbing Reply */}
           <div
             className={`relative flex h-72 w-96 flex-col items-center justify-between rounded-[2.8rem] border-8 bg-gradient-to-b from-[#FFFDF7] to-[#E8F5E9] p-5 shadow-2xl transition-all ${
               activeComicPanel === 2 || isRecording
@@ -257,7 +339,7 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
             </span>
             {!hasRecorded && !isRecording && (
               <span className="absolute -top-4 right-5 rounded-full bg-[#F06292] px-3.5 py-1 text-xs font-black text-white shadow animate-bounce">
-                Your Turn! 🎤
+                轮到你啦 🎤
               </span>
             )}
 
@@ -272,49 +354,49 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
 
             <div className="flex items-center gap-3">
               <PipiMascot mood={isRecording ? 'curious' : hasRecorded ? 'cheering' : 'happy'} size={125} />
-              <span className="text-7xl drop-shadow">{primaryWord.emoji}</span>
+              <VocabVisual item={primaryWord} className="text-7xl drop-shadow" />
             </div>
 
             <div className="h-2" />
           </div>
         </div>
 
-        {/* Bottom Clear Step-by-Step Controls with Unified MicControl */}
-        <div className="relative z-10 flex items-end justify-center gap-5 pb-2">
+        {/* Bottom Honest Controls: Record (Optional) + Play (only if real recording) + Finish */}
+        <div className="relative z-10 flex items-end justify-center gap-4 pb-1">
           <MicControl
             phase={isPlayingComic ? 'waiting' : micPhase}
             volume={volume}
+            errorMessage={micError}
             stopMode
             accentColor="#F06292"
-            readyLabel={hasRecorded ? 'Record Again' : 'Tap to Record Reply'}
-            listeningLabel={`RECORDING! Say “${dubbingSentence}”`}
+            readyLabel={hasRecorded ? '重新录制原声' : '录制你的回答'}
+            listeningLabel={`录音中！请说 “${dubbingSentence}”`}
             disabled={isPlayingComic}
             onPress={() => (isRecording ? handleStopRecord() : handleStartRecord())}
           />
 
-          {hasRecorded && !isRecording && !isPlayingComic && (
-            <>
-              <button
-                type="button"
-                onClick={() => playFullComic(recordedUrl)}
-                className="jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#4FC3F7] px-6 text-xl font-black text-white shadow-2xl"
-              >
-                <Play className="h-7 w-7 fill-current" />
-                <span>Play Cartoon</span>
-              </button>
+          {hasRecorded && recordedObjectUrl && !isRecording && !isPlayingComic && (
+            <button
+              type="button"
+              onClick={() => playFullComic(recordedObjectUrl)}
+              className="jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#4FC3F7] px-6 text-lg font-black text-white shadow-2xl"
+            >
+              <Play className="h-6 w-6 fill-current" />
+              <span>回放原声漫画</span>
+            </button>
+          )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playFanfare();
-                  onComplete();
-                }}
-                className="jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#66BB6A] px-7 text-xl font-black text-white shadow-2xl animate-breathe"
-              >
-                <Check className="h-8 w-8 stroke-[3.5]" />
-                <span>Finish!</span>
-              </button>
-            </>
+          {!isRecording && !isPlayingComic && (
+            <button
+              type="button"
+              onClick={handleFinishUnit}
+              className={`jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white px-7 text-lg font-black text-white shadow-2xl ${
+                hasRecorded ? 'bg-[#66BB6A] animate-breathe' : 'bg-[#81C784]'
+              }`}
+            >
+              <Check className="h-7 w-7 stroke-[3.5]" />
+              <span>{hasRecorded ? '完成本课！' : '不录音直接完成'}</span>
+            </button>
           )}
         </div>
       </div>
@@ -352,11 +434,11 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
                 audioEngine.speak(p.item.word);
               }}
               style={{ left: `${p.x}%`, top: `${p.y}%`, touchAction: 'none' }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab text-7xl drop-shadow-lg transition-transform active:cursor-grabbing ${
+              className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab drop-shadow-lg transition-transform active:cursor-grabbing ${
                 draggingUid === p.uid ? 'z-30 scale-125' : 'z-10'
               }`}
             >
-              {p.item.emoji}
+              <VocabVisual item={p.item} className="text-7xl" />
             </div>
           ))}
         </div>
@@ -369,9 +451,9 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleAddItem(item)}
-                className="jelly-btn flex h-18 w-18 items-center justify-center rounded-full border-4 border-white bg-white text-4xl shadow"
+                className="jelly-btn flex h-18 w-18 items-center justify-center rounded-full border-4 border-white bg-white shadow"
               >
-                {item.emoji}
+                <VocabVisual item={item} className="text-4xl" />
               </button>
             ))}
           </div>

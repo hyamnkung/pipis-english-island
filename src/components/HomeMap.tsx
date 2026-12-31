@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Lock, Music, Trees, Volume2, VolumeX, Shield, SkipForward, Settings, Play } from 'lucide-react';
+import { Lock, Music, Trees, Volume2, VolumeX, Shield, SkipForward, Settings, Play, ArrowLeft } from 'lucide-react';
 import { CURRICULUM_UNITS, STAGES, CurriculumUnit, LevelType, getUnitLevels } from '../data/curriculum';
 import { audioEngine } from '../engine/audioEngine';
 import { PipiMascot } from './PipiMascot';
@@ -21,6 +21,7 @@ interface HomeMapProps {
   onOpenSongBox: () => void;
   onOpenParentGate: () => void;
   onOpenSettings: () => void;
+  onBackHome: () => void;
   onSwitchUser: () => void;
 }
 
@@ -47,6 +48,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   onOpenSongBox,
   onOpenParentGate,
   onOpenSettings,
+  onBackHome,
   onSwitchUser,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -97,8 +99,21 @@ export const HomeMap: React.FC<HomeMapProps> = ({
         className="pointer-events-none absolute right-6 left-6 z-30 flex items-center justify-between"
         style={{ top: 'max(30px, calc(env(safe-area-inset-top) + 10px))' }}
       >
-        {/* Top-Left: Active Learner Switcher + Parental Gate */}
+        {/* Top-Left: Back to Today Home + Learner Switcher + Parental Gate */}
         <div className="pointer-events-auto flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playClick();
+              onBackHome();
+            }}
+            className="jelly-btn flex h-13 w-13 items-center justify-center rounded-full border-4 border-white bg-white text-[#3E3A35] shadow-md"
+            title="返回今日主页"
+            aria-label="返回今日主页"
+          >
+            <ArrowLeft className="h-6 w-6" />
+          </button>
+
           <button
             type="button"
             onClick={onSwitchUser}

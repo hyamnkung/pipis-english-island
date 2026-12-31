@@ -11,6 +11,7 @@ import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { MagicMachineVisual } from '../MagicMachineVisual';
 import { MicControl, MicPhase } from '../MicControl';
 import { VocabVisual } from '../VocabVisual';
+import { useIdleHint } from '../../hooks/useIdleHint';
 
 interface SpeakGameProps {
   unit: CurriculumUnit;
@@ -40,6 +41,16 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
   const activeRhythmWord = rhythmWords[rhythmWordIdx] || unit.words[0];
   const activeSyllables = getWordSyllables(activeRhythmWord);
   const listening = micPhase === 'listening';
+  const showMicHand = useIdleHint(
+    phase === 'magic' && micPhase === 'ready' && !machineTriggered,
+    `mic-${wordIdx}-${micPhase}`,
+    6000
+  );
+  const showDrumHand = useIdleHint(
+    phase === 'rhythm' && syllableBeat < activeSyllables.length,
+    `drum-${rhythmWordIdx}-${syllableBeat}`,
+    5500
+  );
 
   const spawnBurst = (x: number, y: number) => {
     const id = Date.now() + Math.random();
@@ -241,6 +252,11 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
                 >
                   <span className="text-5xl">{isDone ? '⭐' : '🥁'}</span>
                   <span className="mt-1 text-2xl font-black drop-shadow">{syl}</span>
+                  {isActive && showDrumHand && (
+                    <span className="pointer-events-none absolute -right-4 -bottom-4 z-20 text-5xl animate-bounce">
+                      👆
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -318,15 +334,22 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
 
       {/* Bottom: Honest MicControl + Dignified Voluntary "Listen & Continue" Option */}
       <div className="relative z-10 flex items-end gap-4 pb-1">
-        <MicControl
-          phase={micPhase}
-          volume={volume}
-          errorMessage={micError}
-          readyLabel={`点话筒说 “${currentWord.word}”`}
-          listeningLabel={`请开口说 “${currentWord.word}”`}
-          disabled={machineTriggered}
-          onPress={handleStartListening}
-        />
+        <div className="relative">
+          <MicControl
+            phase={micPhase}
+            volume={volume}
+            errorMessage={micError}
+            readyLabel={`点话筒说 “${currentWord.word}”`}
+            listeningLabel={`请开口说 “${currentWord.word}”`}
+            disabled={machineTriggered}
+            onPress={handleStartListening}
+          />
+          {showMicHand && (
+            <span className="pointer-events-none absolute -right-3 -bottom-2 z-20 text-5xl animate-bounce">
+              👆
+            </span>
+          )}
+        </div>
 
         <button
           type="button"

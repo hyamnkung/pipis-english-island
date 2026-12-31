@@ -47,12 +47,14 @@ export const PipiMascot: React.FC<PipiMascotProps> = ({
         type="button"
         onClick={handleTap}
         aria-label="Pipi Mascot"
-        className={`jelly-btn relative focus:outline-none ${isCheering ? 'animate-bounce' : 'animate-float'}`}
+        className={`jelly-btn relative focus:outline-none transition-transform duration-200 ${
+          isCheering ? 'animate-bounce' : isTalking ? 'scale-105' : ''
+        }`}
         style={{ width: size, height: size }}
       >
         <svg viewBox="0 0 220 220" className="h-full w-full drop-shadow-md">
-          {/* Wagging Tail */}
-          <g className={isSleepy ? '' : 'animate-tail-wag'}>
+          {/* Tail wags only when actively engaged (talking, cheering, waving) */}
+          <g className={isCheering || isTalking || isWaving ? 'animate-tail-wag' : ''}>
             <path
               d="M162 158 C205 150, 214 112, 190 102 C174 96, 164 125, 152 144 Z"
               fill="#FF8A65"

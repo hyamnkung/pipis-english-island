@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { CurriculumUnit, LevelType, getUnitLevels } from './data/curriculum';
 import { useAppStore } from './store/useAppStore';
 import { audioEngine } from './engine/audioEngine';
+import { ChildHomeHub } from './components/ChildHomeHub';
 import { HomeMap } from './components/HomeMap';
 import { ProfileSelector } from './components/ProfileSelector';
 import { UnitPathView } from './components/UnitPathView';
@@ -23,6 +24,7 @@ import { UnitCelebration } from './components/games/UnitCelebration';
 
 type ScreenState =
   | { view: 'splash' }
+  | { view: 'home' }
   | { view: 'map' }
   | { view: 'unit'; unit: CurriculumUnit }
   | { view: 'game'; unit: CurriculumUnit; level: LevelType }
@@ -117,7 +119,7 @@ export function App() {
     if (profile.data.settings.bgmEnabled) audioEngine.startBgm();
     audioEngine.playFanfare();
     audioEngine.speak("Welcome to Pipi's English Island! Let's play!");
-    setScreen({ view: 'map' });
+    setScreen({ view: 'home' });
   };
 
   const handleSwitchUser = () => {
@@ -185,7 +187,25 @@ export function App() {
         />
       )}
 
-      {/* Home Island Map */}
+      {/* Focused Minimalist 3-Entrance Child Home Hub */}
+      {screen.view === 'home' && activeProfile && (
+        <ChildHomeHub
+          profileName={activeProfile.name}
+          profileAvatar={activeProfile.avatar}
+          completedLevels={state.completedLevels}
+          lastVisited={state.lastVisited}
+          stars={state.stars}
+          unlockedRewardsCount={state.unlockedRewards.length}
+          onContinueToday={(unit, level) => handleStartLevel(unit, level)}
+          onOpenExploreMap={() => setScreen({ view: 'map' })}
+          onOpenTreehouse={() => setScreen({ view: 'treehouse' })}
+          onOpenParentGate={() => setShowParentGate(true)}
+          onOpenSettings={() => setShowSettingsModal(true)}
+          onSwitchUser={handleSwitchUser}
+        />
+      )}
+
+      {/* Full 24-Unit Free Exploration Island Map */}
       {screen.view === 'map' && activeProfile && (
         <HomeMap
           profileName={activeProfile.name}
@@ -203,6 +223,7 @@ export function App() {
           onOpenSongBox={() => setScreen({ view: 'songbox' })}
           onOpenParentGate={() => setShowParentGate(true)}
           onOpenSettings={() => setShowSettingsModal(true)}
+          onBackHome={() => setScreen({ view: 'home' })}
           onSwitchUser={handleSwitchUser}
         />
       )}
@@ -234,7 +255,7 @@ export function App() {
             </button>
             {exitTapHint && (
               <span className="rounded-full bg-[#3E3A35]/85 px-3.5 py-1 text-xs font-bold text-white animate-pop-in">
-                Tap again to exit
+                再点一次返回
               </span>
             )}
           </div>
@@ -299,7 +320,7 @@ export function App() {
           unit={screen.unit}
           levelCompleted={LEVEL_NAMES[screen.level]}
           unlockedReward={screen.unlockedReward}
-          onGoMap={() => setScreen({ view: 'map' })}
+          onGoMap={() => setScreen({ view: 'home' })}
           onGoTreehouse={() => setScreen({ view: 'treehouse' })}
           onContinue={() => handleCelebrationContinue(screen.unit, screen.level)}
         />
@@ -312,7 +333,7 @@ export function App() {
           placedStickers={state.placedStickers}
           onPlaceSticker={placeOrMoveSticker}
           onRemoveSticker={removeSticker}
-          onBack={() => setScreen({ view: 'map' })}
+          onBack={() => setScreen({ view: 'home' })}
         />
       )}
 
@@ -344,7 +365,7 @@ export function App() {
             setScreen({ view: 'map' });
             setShowSleepOverlay(true);
           }}
-          onClose={() => setScreen({ view: 'map' })}
+          onClose={() => setScreen({ view: 'home' })}
         />
       )}
 

@@ -161,6 +161,17 @@ check('All 24 units have dedicated Story Mission stages (zero generic sky-bubble
   assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u14-vehicles' }).habitatTheme, 'vehicles');
 });
 
+check('Minimalist ChildHomeHub & 25-word cohesive Storybook SVG library present', () => {
+  assert.ok(fs.existsSync(path.join(ROOT_DIR, 'src', 'components', 'ChildHomeHub.tsx')));
+  assert.ok(fs.existsSync(path.join(ROOT_DIR, 'src', 'hooks', 'useIdleHint.ts')));
+  const visualSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'VocabVisual.tsx'), 'utf-8');
+  const svgEntries = visualSrc.match(/^\s{2}[a-z]+:\s*\(\)\s*=>/gm) || [];
+  assert.ok(svgEntries.length >= 24, `Expected >=24 custom storybook SVGs, got ${svgEntries.length}`);
+  const celebSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'games', 'UnitCelebration.tsx'), 'utf-8');
+  assert.doesNotMatch(celebSrc, /confettiFall[^`]*infinite/);
+  assert.doesNotMatch(celebSrc, />Continue</);
+});
+
 check('Honest microphone & recording invariants preserved in source', () => {
   const speechSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'engine', 'speechEngine.ts'), 'utf-8');
   assert.match(speechSrc, /if \(!micActive && !asrActive\)/);

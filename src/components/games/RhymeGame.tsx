@@ -8,6 +8,7 @@ import { SingingBluebird } from '../SingingBluebird';
 import { GoofyRobot } from '../GoofyRobot';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
+import { useIdleHint } from '../../hooks/useIdleHint';
 
 interface RhymeGameProps {
   unit: CurriculumUnit;
@@ -30,6 +31,7 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
 
   const current = rounds[roundIdx];
+  const showHandDemo = useIdleHint(!matched && !singing, `${roundIdx}-${wrongTry}`, 6500);
 
   // Randomize left/right order per round so child listens rather than memorizing side
   const choices = useMemo(() => {
@@ -194,6 +196,11 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
                 >
                   <span className="text-7xl drop-shadow">{c.emoji}</span>
                   <span className="mt-2 text-2xl font-black text-[#3E3A35]">{c.word}</span>
+                  {showHandDemo && c.isMatch && (
+                    <span className="pointer-events-none absolute -right-3 -bottom-4 z-20 text-5xl animate-bounce">
+                      👆
+                    </span>
+                  )}
                 </button>
 
                 {/* Preview sound button so child can listen before choosing! */}

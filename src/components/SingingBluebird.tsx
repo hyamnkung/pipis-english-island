@@ -21,7 +21,9 @@ export const SingingBluebird: React.FC<SingingBluebirdProps> = ({
         onClick?.();
       }}
       aria-label="Singing Bluebird"
-      className={`jelly-btn relative focus:outline-none ${singing ? 'animate-bounce' : 'animate-float'}`}
+      className={`jelly-btn relative focus:outline-none transition-transform duration-200 ${
+        singing ? 'animate-bounce' : ''
+      }`}
       style={{ width: size, height: size }}
     >
       {singing && (

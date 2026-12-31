@@ -34,71 +34,66 @@ export const UnitCelebration: React.FC<UnitCelebrationProps> = ({
 
   return (
     <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-[#FFF8E7] via-[#FAF6EE] to-[#E9F3E4] px-6">
-      {/* Confetti particles */}
-      {Array.from({ length: 24 }).map((_, i) => (
+      {/* Brief celebratory confetti: falls ONCE (~2.4s) then rests calmly */}
+      {Array.from({ length: 18 }).map((_, i) => (
         <div
           key={i}
-          className="pointer-events-none absolute top-0 h-4 w-4 rounded-sm"
+          className="pointer-events-none absolute top-0 h-3.5 w-3.5 rounded-sm opacity-0"
           style={{
-            left: `${(i * 4.3) % 100}%`,
+            left: `${(i * 5.6) % 98}%`,
             backgroundColor: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-            animation: `confettiFall ${2.2 + (i % 4) * 0.5}s linear ${(i % 5) * 0.2}s infinite`,
+            animation: `confettiFall ${2.0 + (i % 4) * 0.35}s ease-out ${(i % 5) * 0.12}s 1 forwards`,
           }}
         />
       ))}
 
-      <div className="z-10 flex flex-col items-center rounded-[3rem] border-8 border-white bg-white/90 px-12 py-8 shadow-2xl animate-pop-in">
-        {/* 3 Golden Stars */}
+      <div className="z-10 flex flex-col items-center rounded-[3rem] border-8 border-white bg-white/95 px-12 py-8 shadow-2xl animate-pop-in">
+        {/* 3 Golden Stars (pop in once, then settle calmly) */}
         <div className="mb-3 flex items-center gap-4 text-6xl">
-          <span className="animate-bounce" style={{ animationDelay: '0ms' }}>⭐</span>
-          <span className="text-7xl animate-bounce" style={{ animationDelay: '150ms' }}>⭐</span>
-          <span className="animate-bounce" style={{ animationDelay: '300ms' }}>⭐</span>
+          <span className="animate-pop-in">⭐</span>
+          <span className="text-7xl animate-pop-in">⭐</span>
+          <span className="animate-pop-in">⭐</span>
         </div>
 
         <PipiMascot mood="cheering" size={145} />
 
-        <h2 className="mt-2 text-3xl font-black text-[#3E3A35]">
-          {unlockedReward ? 'Unit Complete! 🎉' : `${levelCompleted} Complete!`}
-        </h2>
-
+        {/* Gift Visual Badge (Purely visual — no English software UI text for 4-5yo!) */}
         {unlockedReward && (
-          <div className="mt-4 flex items-center gap-4 rounded-3xl bg-[#FFF3E0] px-6 py-3 border-2 border-[#FFE0B2]">
-            <span className="text-5xl animate-bounce">{unit.reward.emoji}</span>
-            <div className="text-left">
-              <div className="text-sm font-bold text-[#8D6E63]">New Treehouse Gift!</div>
-              <div className="text-xl font-black text-[#3E3A35]">{unit.reward.name}</div>
-            </div>
+          <div className="mt-4 flex items-center gap-4 rounded-3xl border-4 border-[#FFE0B2] bg-[#FFF8E1] px-7 py-3 shadow-sm">
+            <span className="text-5xl animate-pop-in">{unit.reward.emoji}</span>
+            <span className="text-4xl">🎁</span>
           </div>
         )}
 
-        <div className="mt-6 flex items-center gap-4">
+        {/* Pure-Visual Unmistakable Action Icons */}
+        <div className="mt-7 flex items-center gap-5">
           <button
             type="button"
             onClick={onGoMap}
-            className="jelly-btn flex h-16 w-16 items-center justify-center rounded-full bg-[#E6F2F8] text-[#3E3A35] shadow-md"
-            aria-label="Back to Island Map"
+            className="jelly-btn flex h-18 w-18 items-center justify-center rounded-full border-4 border-white bg-[#E6F2F8] text-[#4FC3F7] shadow-lg"
+            aria-label="返回主页"
           >
-            <Home className="h-8 w-8 text-[#4FC3F7]" />
+            <Home className="h-9 w-9" />
           </button>
 
           {unlockedReward && (
             <button
               type="button"
               onClick={onGoTreehouse}
-              className="jelly-btn flex h-16 items-center gap-2 rounded-full bg-[#81C784] px-7 text-xl font-black text-white shadow-md"
+              className="jelly-btn flex h-18 w-18 items-center justify-center rounded-full border-4 border-white bg-[#81C784] text-white shadow-lg"
+              aria-label="去皮皮树屋"
             >
-              <Trees className="h-7 w-7" />
-              Treehouse
+              <Trees className="h-9 w-9" />
             </button>
           )}
 
           <button
             type="button"
             onClick={onContinue}
-            className="jelly-btn flex h-16 items-center gap-2 rounded-full bg-[#FF8A65] px-9 text-xl font-black text-white shadow-lg animate-breathe"
+            className="jelly-btn flex h-20 w-32 items-center justify-center rounded-full border-6 border-white bg-[#66BB6A] text-white shadow-xl"
+            aria-label="继续下一步"
           >
-            Continue
-            <ArrowRight className="h-7 w-7" />
+            <ArrowRight className="h-11 w-11 stroke-[3.5]" />
           </button>
         </div>
       </div>

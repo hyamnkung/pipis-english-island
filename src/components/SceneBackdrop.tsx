@@ -54,12 +54,12 @@ export const SceneBackdrop: React.FC<SceneBackdropProps> = ({ zone, className = 
           {/* Warm sun */}
           <circle cx="1040" cy="110" r="52" fill="#FFD54F" />
           <circle cx="1040" cy="110" r="70" fill="#FFD54F" opacity="0.25" />
-          {/* Clouds */}
-          <g className="animate-cloud" opacity="0.9">
-            <ellipse cx="210" cy="120" rx="58" ry="26" fill="#FFFFFF" />
-            <circle cx="185" cy="108" r="24" fill="#FFFFFF" />
-            <circle cx="225" cy="105" r="28" fill="#FFFFFF" />
-          </g>
+        {/* Clouds (Calm, stationary storybook backdrop) */}
+        <g opacity="0.9">
+          <ellipse cx="210" cy="120" rx="58" ry="26" fill="#FFFFFF" />
+          <circle cx="185" cy="108" r="24" fill="#FFFFFF" />
+          <circle cx="225" cy="105" r="28" fill="#FFFFFF" />
+        </g>
           {/* Back mountains & pines */}
           <path d="M0 530 Q260 410 560 500 T1200 470 L1200 750 L0 750 Z" fill="#A5D6A7" />
           {/* Left & Right Storybook Trees */}
@@ -95,8 +95,8 @@ export const SceneBackdrop: React.FC<SceneBackdropProps> = ({ zone, className = 
           <rect width="1200" height="750" fill="url(#townSky)" />
           <circle cx="140" cy="110" r="48" fill="#FFD54F" />
           <circle cx="140" cy="110" r="66" fill="#FFD54F" opacity="0.25" />
-          {/* Drifting clouds */}
-          <g className="animate-cloud" opacity="0.9">
+          {/* Calm clouds */}
+          <g opacity="0.9">
             <ellipse cx="420" cy="110" rx="56" ry="24" fill="#FFFFFF" />
             <circle cx="398" cy="100" r="22" fill="#FFFFFF" />
             <circle cx="436" cy="96" r="26" fill="#FFFFFF" />
@@ -148,13 +148,13 @@ export const SceneBackdrop: React.FC<SceneBackdropProps> = ({ zone, className = 
           <path d="M-10 8 Q0 18 10 8" fill="none" stroke="#795548" strokeWidth="3.5" strokeLinecap="round" />
         </g>
 
-        {/* Fluffy drifting clouds */}
-        <g className="animate-cloud" opacity="0.92">
+        {/* Calm fluffy clouds */}
+        <g opacity="0.92">
           <ellipse cx="220" cy="115" rx="64" ry="26" fill="#FFFFFF" />
           <circle cx="192" cy="102" r="24" fill="#FFFFFF" />
           <circle cx="234" cy="96" r="30" fill="#FFFFFF" />
         </g>
-        <g className="animate-cloud" style={{ animationDelay: '-4s' }} opacity="0.82">
+        <g opacity="0.82">
           <ellipse cx="760" cy="95" rx="52" ry="21" fill="#FFFFFF" />
           <circle cx="742" cy="84" r="20" fill="#FFFFFF" />
           <circle cx="776" cy="82" r="23" fill="#FFFFFF" />

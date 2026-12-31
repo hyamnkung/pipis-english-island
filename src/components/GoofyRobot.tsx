@@ -26,7 +26,9 @@ export const GoofyRobot: React.FC<GoofyRobotProps> = ({
         onClick?.();
       }}
       aria-label="Goofy Robot"
-      className={`jelly-btn relative focus:outline-none ${isSilly ? 'animate-shake' : 'animate-float'}`}
+      className={`jelly-btn relative focus:outline-none transition-transform duration-200 ${
+        isSilly ? 'animate-shake' : ''
+      }`}
       style={{ width: size, height: size }}
     >
       {isSilly && (

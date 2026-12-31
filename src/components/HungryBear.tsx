@@ -47,7 +47,7 @@ export const HungryBear: React.FC<HungryBearProps> = ({
         }}
         aria-label="Hungry Bear"
         className={`jelly-btn relative focus:outline-none transition-transform duration-200 ${
-          isHappy ? 'scale-110 animate-bounce' : isEager ? 'scale-110' : 'animate-float'
+          isHappy ? 'scale-110 animate-bounce' : isEager ? 'scale-110' : ''
         }`}
         style={{ width: 230, height: 230 }}
       >

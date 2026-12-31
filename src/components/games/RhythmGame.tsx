@@ -8,6 +8,7 @@ import { SingingBluebird } from '../SingingBluebird';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { VocabVisual } from '../VocabVisual';
+import { useIdleHint } from '../../hooks/useIdleHint';
 
 interface RhythmGameProps {
   unit: CurriculumUnit;
@@ -31,6 +32,7 @@ export const RhythmGame: React.FC<RhythmGameProps> = ({
 
   const currentWord = words[wordIdx] || words[0];
   const syllables = getWordSyllables(currentWord);
+  const showHandDemo = useIdleHint(syllableBeat < syllables.length, `${wordIdx}-${syllableBeat}`, 5500);
 
   const spawnBurst = (x: number, y: number) => {
     const id = Date.now() + Math.random();
@@ -173,6 +175,11 @@ export const RhythmGame: React.FC<RhythmGameProps> = ({
               >
                 <span className="text-5xl">{isDone ? '⭐' : '🥁'}</span>
                 <span className="mt-1 text-2xl font-black drop-shadow">{syl}</span>
+                {isActive && showHandDemo && (
+                  <span className="pointer-events-none absolute -right-4 -bottom-4 z-20 text-5xl animate-bounce">
+                    👆
+                  </span>
+                )}
               </button>
             );
           })}

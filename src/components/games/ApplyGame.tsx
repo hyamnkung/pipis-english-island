@@ -16,6 +16,7 @@ import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { MicControl, MicPhase } from '../MicControl';
 import { VocabVisual } from '../VocabVisual';
+import { useIdleHint } from '../../hooks/useIdleHint';
 
 interface ApplyGameProps {
   unit: CurriculumUnit;
@@ -75,6 +76,12 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
   const panel1Speaker = unit.comicSpeaker || 'bear';
 
   const [isPlayingComic, setIsPlayingComic] = useState(false);
+  const showSceneNextHand = useIdleHint(phase === 'scene', `scene-${placed.length}`, 6500);
+  const showComicActionHand = useIdleHint(
+    phase === 'comic' && micPhase === 'ready' && !isPlayingComic && !hasRecorded && socialTurn2 === 'idle',
+    `comic-${phase}-${micPhase}`,
+    6500
+  );
 
   const spawnBurst = (x: number, y: number) => {
     const id = Date.now() + Math.random();
@@ -414,17 +421,24 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
           </div>
         ) : (
           <div className="relative z-10 flex items-end justify-center gap-4 pb-1">
-            <MicControl
-              phase={isPlayingComic ? 'waiting' : micPhase}
-              volume={volume}
-              errorMessage={micError}
-              stopMode
-              accentColor="#F06292"
-              readyLabel={hasRecorded ? '重新录制原声' : '录制你的回答'}
-              listeningLabel={`录音中！请说 “${dubbingSentence}”`}
-              disabled={isPlayingComic}
-              onPress={() => (isRecording ? handleStopRecord() : handleStartRecord())}
-            />
+            <div className="relative">
+              <MicControl
+                phase={isPlayingComic ? 'waiting' : micPhase}
+                volume={volume}
+                errorMessage={micError}
+                stopMode
+                accentColor="#F06292"
+                readyLabel={hasRecorded ? '重新录制原声' : '录制你的回答'}
+                listeningLabel={`录音中！请说 “${dubbingSentence}”`}
+                disabled={isPlayingComic}
+                onPress={() => (isRecording ? handleStopRecord() : handleStartRecord())}
+              />
+              {showComicActionHand && (
+                <span className="pointer-events-none absolute -right-3 -bottom-2 z-20 text-5xl animate-bounce">
+                  👆
+                </span>
+              )}
+            </div>
 
             {hasRecorded && recordedObjectUrl && !isRecording && !isPlayingComic && (
               <button
@@ -518,17 +532,24 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.playSuccess();
-              setPhase('comic');
-            }}
-            className="jelly-btn flex h-20 w-28 items-center justify-center rounded-full border-6 border-white bg-[#66BB6A] text-white shadow-2xl animate-breathe"
-            aria-label="Go to 2-Panel Comic Dubbing"
-          >
-            <ArrowRight className="h-11 w-11 stroke-[3]" />
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playSuccess();
+                setPhase('comic');
+              }}
+              className="jelly-btn flex h-20 w-28 items-center justify-center rounded-full border-6 border-white bg-[#66BB6A] text-white shadow-2xl"
+              aria-label="进入双格漫画对话"
+            >
+              <ArrowRight className="h-11 w-11 stroke-[3]" />
+            </button>
+            {showSceneNextHand && (
+              <span className="pointer-events-none absolute -right-3 -bottom-4 z-20 text-5xl animate-bounce">
+                👆
+              </span>
+            )}
+          </div>
         </div>
       </div>
 

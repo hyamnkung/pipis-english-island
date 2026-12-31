@@ -15,9 +15,12 @@ import {
   OfflineUnitPack,
   PackStatus,
   AppShellStatus,
+  StoragePersistenceStatus,
   loadUnitPacks,
   inspectPackStatus,
   inspectAppShellStatus,
+  inspectStoragePersistence,
+  requestStoragePersistence,
   ensureAppShellCached,
   downloadPackResumable,
   deletePackCache,
@@ -34,6 +37,7 @@ export const OfflinePacksPanel: React.FC<OfflinePacksPanelProps> = ({
   const [packs, setPacks] = useState<OfflineUnitPack[]>([]);
   const [statuses, setStatuses] = useState<Record<string, PackStatus>>({});
   const [shellStatus, setShellStatus] = useState<AppShellStatus | null>(null);
+  const [storageStatus, setStorageStatus] = useState<StoragePersistenceStatus | null>(null);
   const [cachingShell, setCachingShell] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [queueRunning, setQueueRunning] = useState(false);
@@ -42,11 +46,13 @@ export const OfflinePacksPanel: React.FC<OfflinePacksPanelProps> = ({
   const stopQueueRef = useRef(false);
 
   const refreshAllStatuses = async (list: OfflineUnitPack[]) => {
-    const [shell, entries] = await Promise.all([
+    const [shell, storage, entries] = await Promise.all([
       inspectAppShellStatus(),
+      inspectStoragePersistence(),
       Promise.all(list.map(async (p) => [p.id, await inspectPackStatus(p)] as const)),
     ]);
     setShellStatus(shell);
+    setStorageStatus(storage);
     setStatuses(Object.fromEntries(entries));
   };
 
@@ -99,6 +105,11 @@ export const OfflinePacksPanel: React.FC<OfflinePacksPanelProps> = ({
     setCachingShell(false);
   };
 
+  const handleRequestPersist = async () => {
+    const st = await requestStoragePersistence();
+    setStorageStatus(st);
+  };
+
   const handleDownloadAll = async () => {
     if (queueRunning) {
       handlePause();
@@ -106,6 +117,10 @@ export const OfflinePacksPanel: React.FC<OfflinePacksPanelProps> = ({
     }
     stopQueueRef.current = false;
     setQueueRunning(true);
+
+    // Request persistent browser storage so iPad Safari won't evict offline packs!
+    const stPersist = await requestStoragePersistence();
+    setStorageStatus(stPersist);
 
     // Ensure App Shell is cached first so the app opens completely offline!
     if (!shellStatus?.ready) {
@@ -130,6 +145,7 @@ export const OfflinePacksPanel: React.FC<OfflinePacksPanelProps> = ({
     abortRef.current = null;
     setDownloadingId(null);
     setQueueRunning(false);
+    setStorageStatus(await inspectStoragePersistence());
   };
 
   const handleDeletePack = async (pack: OfflineUnitPack) => {
@@ -247,6 +263,37 @@ export const OfflinePacksPanel: React.FC<OfflinePacksPanelProps> = ({
             </button>
           )}
         </div>
+
+        {/* Layer 2: Browser Persistent Storage & Quota Estimate (iPad Safari eviction protection) */}
+        {storageStatus && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/85 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 font-bold text-[#3E3A35]">
+              <span>{storageStatus.persisted ? '🔒' : '🛡️'}</span>
+              <span>
+                离线存储保护：{storageStatus.persisted ? '已受持久化保护 ✓' : '标准缓存（建议添加到主屏幕防系统清理）'}
+              </span>
+              {storageStatus.usageMB !== null && storageStatus.quotaMB !== null && (
+                <span className="text-[#7A7267]">
+                  · 已用 {storageStatus.usageMB} MB / 配额 {storageStatus.quotaMB} MB
+                </span>
+              )}
+              {storageStatus.lowSpaceWarning && (
+                <span className="rounded-full bg-[#FFEBEE] px-2.5 py-0.5 text-[#C62828]">
+                  ⚠️ 设备剩余可用配额偏低（约 {storageStatus.remainingMB} MB）
+                </span>
+              )}
+            </div>
+            {storageStatus.supported && !storageStatus.persisted && (
+              <button
+                type="button"
+                onClick={handleRequestPersist}
+                className="jelly-btn rounded-full bg-[#FFF3E0] px-3 py-1 text-xs font-black text-[#E65100]"
+              >
+                申请持久化保护
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Honest Offline Capability Matrix */}
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">

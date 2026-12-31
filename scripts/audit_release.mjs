@@ -291,4 +291,76 @@ await check('Runtime unit tests: speechEngine error taxonomy, denied mic & busy 
   assert.strictEqual(res.reason, 'busy');
 });
 
+await check('Zero orphaned MP3 files on disk & zero homograph rhyme mismatches', () => {
+  const referenced = new Set(Object.values(manifest));
+  const diskMp3s = fs.readdirSync(audioDir).filter((f) => f.endsWith('.mp3'));
+  const orphans = diskMp3s.filter((f) => !referenced.has(f));
+  assert.strictEqual(orphans.length, 0, `Found ${orphans.length} orphaned MP3 files in public/audio/`);
+
+  const allRhymes = rhymeData.getAllRhymeRounds();
+  assert.ok(
+    !allRhymes.some((r) => r.matchWord === 'bow' && r.anchorWord === 'cow'),
+    'Homograph mismatch cow/bow must not exist in rhymeData'
+  );
+  assert.ok(
+    allRhymes.some((r) => r.anchorWord === 'house' && r.matchWord === 'mouse'),
+    'Verified pair house/mouse must exist in rhymeData'
+  );
+});
+
+await check('Progression deadlock prevention, speaker fidelity, code splitting & storage persistence', () => {
+  assert.ok(fs.existsSync(path.join(ROOT_DIR, 'src', 'hooks', 'useSafeAdvance.ts')));
+  for (const game of [
+    'ImmerseGame.tsx',
+    'PlayGame.tsx',
+    'RhymeGame.tsx',
+    'RhythmGame.tsx',
+    'SpeakGame.tsx',
+    'VoiceVolumeGame.tsx',
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'games', game), 'utf-8');
+    assert.match(src, /useSafeAdvance/, `${game} must use useSafeAdvance to prevent tap-cancel deadlocks`);
+  }
+  const playSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'games', 'PlayGame.tsx'), 'utf-8');
+  assert.match(playSrc, /audioEngine\.speak\(prompt,\s*\{\s*speaker\s*\}\)/, 'PlayGame idle replay must preserve roundSpeaker');
+
+  const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'App.tsx'), 'utf-8');
+  assert.match(appSrc, /lazy\(\(\)\s*=>\s*import\('\.\/components\/ParentPortal'\)/);
+  assert.match(appSrc, /<Suspense/);
+
+  const packMgrSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'engine', 'offlinePackManager.ts'), 'utf-8');
+  assert.match(packMgrSrc, /navigator\.storage\?\.persist/);
+  assert.match(packMgrSrc, /navigator\.storage\.estimate/);
+});
+
+await check('Runtime unit test: adaptive spaced-repetition review prioritizes weak & aging words', () => {
+  const u5 = units.find((u) => u.id === 'u5-body');
+  const now = 1_750_000_000_000;
+  const DAY = 86_400_000;
+
+  // Case A: 'banana' was identified_with_hint recently -> must be prioritized over freshly independent 'apple'
+  const weakReview = curriculum.getUnitReviewRound(
+    u5,
+    { apple: 4, banana: 2 },
+    [
+      { ts: now - 1000, word: 'apple', kind: 'identified_independent' },
+      { ts: now - 2000, word: 'banana', kind: 'identified_with_hint' },
+    ],
+    now
+  );
+  assert.strictEqual(weakReview.target.word, 'banana', 'Weak word (identified_with_hint) must be prioritized');
+
+  // Case B: 'duck' was last seen 5 days ago -> must be prioritized over 'apple' seen today
+  const agingReview = curriculum.getUnitReviewRound(
+    u5,
+    { apple: 3, duck: 3 },
+    [
+      { ts: now - 1000, word: 'apple', kind: 'identified_independent' },
+      { ts: now - 5 * DAY, word: 'duck', kind: 'identified_independent' },
+    ],
+    now
+  );
+  assert.strictEqual(agingReview.target.word, 'duck', 'Aging word (>=3 days) must be prioritized');
+});
+
 console.log(`\nALL ${passed} PRODUCT AUDIT CHECKS PASSED!`);

@@ -7,6 +7,7 @@ import { SingingBluebird } from '../SingingBluebird';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { VocabVisual } from '../VocabVisual';
+import { useSafeAdvance } from '../../hooks/useSafeAdvance';
 
 interface ImmerseGameProps {
   unit: CurriculumUnit;
@@ -40,6 +41,7 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
   const chantCancelRef = useRef(false);
   const hintTimerRef = useRef<number | null>(null);
   const beatTimersRef = useRef<number[]>([]);
+  const { advancingRef, beginAdvance, reset: resetAdvance } = useSafeAdvance();
 
   // Guided next unrevealed word (step 1 -> 2 -> 3 -> 4)
   const nextTarget = unit.words.find((w) => !revealedIds.includes(w.id)) || null;
@@ -77,6 +79,7 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
     });
     return () => {
       chantCancelRef.current = true;
+      resetAdvance();
       if (hintTimerRef.current !== null) clearTimeout(hintTimerRef.current);
       beatTimersRef.current.forEach((t) => clearTimeout(t));
       beatTimersRef.current = [];
@@ -86,6 +89,7 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
   }, [unit]);
 
   const handleRevealSpot = (item: VocabItem, spotIdx: number) => {
+    if (advancingRef.current) return;
     audioEngine.unlock();
     if (hintTimerRef.current !== null) clearTimeout(hintTimerRef.current);
     setShowHandHint(false);
@@ -108,12 +112,31 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
     setRevealedIds(nextRevealed);
     const upcoming = unit.words.find((w) => !nextRevealed.includes(w.id)) || null;
 
-    audioEngine.speak(item.phrase, {
-      onEnd: () => {
-        if (upcoming && phase === 'peekaboo') {
-          // Clearly guide the child to the next word step by step!
+    if (!upcoming && phase === 'peekaboo') {
+      // Lock rapid replay taps while transitioning into the chant stage, with failsafe timer!
+      const { onSpeechEnd } = beginAdvance(
+        () => {
+          setSpotlightItem(null);
+          setPhase('concert');
+          playConcert();
+        },
+        { delayAfterSpeechMs: 350, failsafeMs: 7000 }
+      );
+      audioEngine.speak(item.phrase, {
+        onEnd: () => {
+          setPipiMood('cheering');
+          audioEngine.playSceneToComicStinger();
+          audioEngine.speak("Hooray! Let's sing!", {
+            onEnd: onSpeechEnd,
+          });
+        },
+      });
+    } else if (upcoming && phase === 'peekaboo') {
+      audioEngine.speak(item.phrase, {
+        onEnd: () => {
           setPipiMood('talking');
           setTimeout(() => {
+            if (advancingRef.current) return;
             audioEngine.speak(`Now find ${upcoming.word}!`, {
               onEnd: () => {
                 setPipiMood('happy');
@@ -121,27 +144,17 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
               },
             });
           }, 350);
-        } else if (!upcoming && phase === 'peekaboo') {
-          setPipiMood('cheering');
-          audioEngine.playSceneToComicStinger();
-          audioEngine.speak("Hooray! Let's sing!", {
-            onEnd: () => {
-              setTimeout(() => {
-                setSpotlightItem(null);
-                setPhase('concert');
-                playConcert();
-              }, 350);
-            },
-          });
-        } else {
-          setPipiMood('happy');
-        }
-      },
-    });
+        },
+      });
+    } else {
+      audioEngine.speak(item.phrase, {
+        onEnd: () => setPipiMood('happy'),
+      });
+    }
   };
 
   const handleSpotlightTap = () => {
-    if (!spotlightItem) return;
+    if (!spotlightItem || advancingRef.current) return;
     audioEngine.unlock();
     if (spotlightItem.sfx === 'crunch') audioEngine.playCrunch();
     else audioEngine.playMagicSparkle();
@@ -149,6 +162,11 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
     setSpotlightBounce(true);
     setTimeout(() => setSpotlightBounce(false), 400);
     audioEngine.speak(spotlightItem.word);
+  };
+
+  const replayPeekabooPrompt = () => {
+    if (advancingRef.current) return;
+    audioEngine.speak(nextTarget ? `Now find ${nextTarget.word}!` : unit.storyIntro);
   };
 
   const playConcert = () => {
@@ -370,15 +388,11 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
           size={135}
           holdingEmoji="🧺"
           speechText={nextTarget ? `Find "${nextTarget.word}"!` : undefined}
-          onClick={() =>
-            audioEngine.speak(nextTarget ? `Now find ${nextTarget.word}!` : unit.storyIntro)
-          }
+          onClick={replayPeekabooPrompt}
         />
         <button
           type="button"
-          onClick={() =>
-            audioEngine.speak(nextTarget ? `Now find ${nextTarget.word}!` : unit.storyIntro)
-          }
+          onClick={replayPeekabooPrompt}
           className="jelly-btn -mt-2 flex h-12 w-12 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-lg"
           aria-label="Listen"
         >

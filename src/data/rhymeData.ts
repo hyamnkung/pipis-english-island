@@ -23,7 +23,7 @@ const RHYME_POOL: RhymeRound[] = [
   { anchorWord: 'socks', anchorEmoji: '🧦', matchWord: 'box', matchEmoji: '📦', distractorWord: 'tree', distractorEmoji: '🌲', rhymeFamily: '-ox' },
   { anchorWord: 'duck', anchorEmoji: '🦆', matchWord: 'truck', matchEmoji: '🚚', distractorWord: 'cake', distractorEmoji: '🎂', rhymeFamily: '-uck' },
   { anchorWord: 'pig', anchorEmoji: '🐷', matchWord: 'big', matchEmoji: '🐘', distractorWord: 'star', distractorEmoji: '⭐', rhymeFamily: '-ig' },
-  { anchorWord: 'cow', anchorEmoji: '🐮', matchWord: 'bow', matchEmoji: '🎀', distractorWord: 'book', distractorEmoji: '📖', rhymeFamily: '-ow' },
+  { anchorWord: 'house', anchorEmoji: '🏠', matchWord: 'mouse', matchEmoji: '🐭', distractorWord: 'book', distractorEmoji: '📖', rhymeFamily: '-ouse' },
   { anchorWord: 'sheep', anchorEmoji: '🐑', matchWord: 'sleep', matchEmoji: '😴', distractorWord: 'bus', distractorEmoji: '🚌', rhymeFamily: '-eep' },
   { anchorWord: 'tree', anchorEmoji: '🌲', matchWord: 'bee', matchEmoji: '🐝', distractorWord: 'dog', distractorEmoji: '🐶', rhymeFamily: '-ee' },
   { anchorWord: 'cake', anchorEmoji: '🎂', matchWord: 'lake', matchEmoji: '🏞️', distractorWord: 'hat', distractorEmoji: '🧢', rhymeFamily: '-ake' },

@@ -77,8 +77,19 @@ async def main():
             succeeded += 1
 
     MANIFEST_FILE.write_text(json.dumps(ok_manifest, ensure_ascii=False), encoding="utf-8")
+
+    # Automatically prune orphaned legacy MP3 files no longer referenced by manifest.json
+    referenced = set(ok_manifest.values())
+    pruned = 0
+    for mp3 in AUDIO_DIR.glob("*.mp3"):
+        if mp3.name not in referenced:
+            mp3.unlink()
+            pruned += 1
+
     total_bytes = sum(p.stat().st_size for p in AUDIO_DIR.glob("*.mp3"))
-    print(f"Done! {succeeded}/{total} files ready ({total_bytes / 1024 / 1024:.2f} MB).")
+    print(
+        f"Done! {succeeded}/{total} files ready ({total_bytes / 1024 / 1024:.2f} MB), pruned {pruned} orphaned MP3s."
+    )
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { MicControl, MicPhase } from '../MicControl';
 import { VocabVisual } from '../VocabVisual';
+import { useSafeAdvance } from '../../hooks/useSafeAdvance';
 
 interface VoiceVolumeGameProps {
   unit: CurriculumUnit;
@@ -42,6 +43,7 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
   const progressRef = useRef(0);
   const lastTsRef = useRef<number>(0);
   const mountedRef = useRef(true);
+  const { advancingRef, beginAdvance, reset: resetAdvance } = useSafeAdvance();
 
   const activeWord = cfg ? (round === 'quiet' ? cfg.softWord : cfg.loudWord) : unit.words[0];
   const activePrompt = cfg ? (round === 'quiet' ? cfg.softPrompt : cfg.loudPrompt) : '';
@@ -92,6 +94,7 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       onComplete();
       return;
     }
+    resetAdvance();
     setSolved(false);
     setProgress(0);
     progressRef.current = 0;
@@ -102,14 +105,16 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       onEnd: () => setMicPhase('ready'),
     });
     return () => {
+      resetAdvance();
       stopMic();
       audioEngine.stopSpeech();
     };
-  }, [round, activePrompt, cfg, onComplete]);
+  }, [round, activePrompt, cfg, onComplete, resetAdvance]);
 
   if (!cfg) return null;
 
   const handleSuccess = (usedRealMic: boolean) => {
+    if (advancingRef.current) return;
     stopMic();
     setMicPhase('waiting');
     setProgress(100);
@@ -123,14 +128,18 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
     onLogEvent(activeWord.word, usedRealMic ? 'voice_attempt' : 'heard');
 
     if (round === 'quiet') {
-      audioEngine.speak(cfg.softPraise, {
-        onEnd: () => setTimeout(() => setRound('loud'), 950),
+      const { onSpeechEnd } = beginAdvance(() => setRound('loud'), {
+        delayAfterSpeechMs: 950,
+        failsafeMs: 7000,
       });
+      audioEngine.speak(cfg.softPraise, { onEnd: onSpeechEnd });
     } else {
       audioEngine.playFanfare();
-      audioEngine.speak(cfg.loudPraise, {
-        onEnd: () => setTimeout(() => onComplete(), 900),
+      const { onSpeechEnd } = beginAdvance(() => onComplete(), {
+        delayAfterSpeechMs: 900,
+        failsafeMs: 7000,
       });
+      audioEngine.speak(cfg.loudPraise, { onEnd: onSpeechEnd });
     }
   };
 
@@ -391,8 +400,12 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
         <span className="text-xl font-black text-[#3E3A35]">{activeGoal}</span>
         <button
           type="button"
-          onClick={() => audioEngine.speak(activePrompt)}
-          className="jelly-btn ml-1 flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35]"
+          disabled={solved}
+          onClick={() => {
+            if (solved || advancingRef.current) return;
+            audioEngine.speak(activePrompt);
+          }}
+          className="jelly-btn ml-1 flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35] disabled:opacity-50"
           aria-label="Replay instruction"
         >
           <Volume2 className="h-5 w-5" />

@@ -16,11 +16,13 @@ import { SingingBluebird } from '../SingingBluebird';
 import { VocabVisual } from '../VocabVisual';
 import { StoryStageCanvas } from '../StoryStageCanvas';
 import { getUnitStoryMission } from '../../data/storyMissions';
-import { LearningEventKind } from '../../store/useAppStore';
+import { LearningEvent, LearningEventKind } from '../../store/useAppStore';
+import { useSafeAdvance } from '../../hooks/useSafeAdvance';
 
 interface PlayGameProps {
   unit: CurriculumUnit;
   wordMastery?: Record<string, number>;
+  learningEvents?: LearningEvent[];
   onLogEvent: (word: string, kind: LearningEventKind) => void;
   onComplete: () => void;
 }
@@ -90,10 +92,11 @@ export function getSemanticPraise(mode: PlayModeType, word: string): string {
 export const PlayGame: React.FC<PlayGameProps> = ({
   unit,
   wordMastery,
+  learningEvents,
   onLogEvent,
   onComplete,
 }) => {
-  // Build core unit rounds + verified review round + Scene Transfer round (for Stages 2-4!)
+  // Build core unit rounds + adaptive spaced-repetition review round + Scene Transfer round (for Stages 2-4!)
   const rounds = useMemo<PlayRoundSpec[]>(() => {
     const core: PlayRoundSpec[] = unit.words.map((target) => ({
       target,
@@ -103,7 +106,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       mode: unit.playMode,
     }));
 
-    const review = getUnitReviewRound(unit, wordMastery);
+    const review = getUnitReviewRound(unit, wordMastery, learningEvents);
     if (review) {
       const reviewMode: PlayModeType = review.isColorCombo
         ? unit.playMode
@@ -163,6 +166,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
 
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
   const idleTimersRef = useRef<number[]>([]);
+  const { advancingRef, beginAdvance, reset: resetAdvance } = useSafeAdvance();
   const mission = useMemo(() => getUnitStoryMission(unit), [unit]);
   const activeRound = rounds[roundIdx];
   const target = activeRound?.target;
@@ -192,21 +196,28 @@ export const PlayGame: React.FC<PlayGameProps> = ({
     idleTimersRef.current = [];
   };
 
-  const startIdleHints = (prompt: string) => {
+  const startIdleHints = (prompt: string, speaker: CharacterSpeaker) => {
     clearIdleTimers();
     setIdleLevel(0);
     idleTimersRef.current.push(
       window.setTimeout(() => {
+        if (advancingRef.current) return;
         setIdleLevel(1);
-        audioEngine.speak(prompt);
+        audioEngine.speak(prompt, { speaker });
       }, 5500)
     );
     idleTimersRef.current.push(window.setTimeout(() => setIdleLevel(2), 10500));
     idleTimersRef.current.push(window.setTimeout(() => setIdleLevel(3), 15500));
   };
 
+  const replayRoundPrompt = () => {
+    if (!activeRound || celebratingItem || advancingRef.current) return;
+    audioEngine.speak(activeRound.prompt, { speaker: roundSpeaker });
+  };
+
   useEffect(() => {
     if (!activeRound) return;
+    resetAdvance();
     setCelebratingItem(null);
     setDragState(null);
     setWrongAttempts(0);
@@ -220,9 +231,10 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       speaker: roundSpeaker,
       onEnd: () => setPipiMood('happy'),
     });
-    startIdleHints(activeRound.prompt);
+    startIdleHints(activeRound.prompt, roundSpeaker);
 
     return () => {
+      resetAdvance();
       clearIdleTimers();
       audioEngine.stopSpeech();
     };
@@ -267,18 +279,21 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       else audioEngine.playPop();
       audioEngine.playSuccess();
 
+      const { onSpeechEnd } = beginAdvance(
+        () => {
+          if (roundIdx + 1 >= rounds.length) {
+            audioEngine.playFanfare();
+            onComplete();
+          } else {
+            setRoundIdx((r) => r + 1);
+          }
+        },
+        { delayAfterSpeechMs: 420, failsafeMs: 6500 }
+      );
+
       audioEngine.speak(activeRound.praise, {
         speaker: roundSpeaker,
-        onEnd: () => {
-          setTimeout(() => {
-            if (roundIdx + 1 >= rounds.length) {
-              audioEngine.playFanfare();
-              onComplete();
-            } else {
-              setRoundIdx((r) => r + 1);
-            }
-          }, 420);
-        },
+        onEnd: onSpeechEnd,
       });
     } else {
       // Gentle zero-punishment feedback using Goofy Robot voice + active speaker replay!
@@ -296,6 +311,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       audioEngine.speak('Oops! Try again!', {
         speaker: 'robot',
         onEnd: () => {
+          if (advancingRef.current) return;
           audioEngine.speakSequence([item.word, activeRound.prompt], {
             speaker: roundSpeaker,
             gapMs: 220,
@@ -303,7 +319,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
           });
         },
       });
-      startIdleHints(activeRound.prompt);
+      startIdleHints(activeRound.prompt, roundSpeaker);
     }
   };
 
@@ -419,13 +435,14 @@ export const PlayGame: React.FC<PlayGameProps> = ({
               pipiMood={pipiMood}
               bearState={bearState}
               robotMood={robotMood}
-              onReplayPrompt={() => audioEngine.speak(activeRound.prompt)}
+              onReplayPrompt={replayRoundPrompt}
               onDirectBodyPartTap={handleDirectBodyPartTap}
             />
             <button
               type="button"
-              onClick={() => audioEngine.speak(activeRound.prompt)}
-              className="jelly-btn mt-3 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl"
+              onClick={replayRoundPrompt}
+              disabled={Boolean(celebratingItem)}
+              className="jelly-btn mt-3 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl disabled:opacity-50"
               aria-label="Replay voice"
             >
               <Volume2 className="h-7 w-7" />
@@ -495,19 +512,20 @@ export const PlayGame: React.FC<PlayGameProps> = ({
               <SingingBluebird
                 singing={pipiMood === 'talking' || pipiMood === 'cheering'}
                 size={138}
-                onClick={() => audioEngine.speak(activeRound.prompt)}
+                onClick={replayRoundPrompt}
               />
             ) : (
               <PipiMascot
                 mood={pipiMood}
                 size={145}
-                onClick={() => audioEngine.speak(activeRound.prompt)}
+                onClick={replayRoundPrompt}
               />
             )}
             <button
               type="button"
-              onClick={() => audioEngine.speak(activeRound.prompt)}
-              className="jelly-btn -mt-2 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl"
+              onClick={replayRoundPrompt}
+              disabled={Boolean(celebratingItem)}
+              className="jelly-btn -mt-2 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl disabled:opacity-50"
               aria-label="Replay voice"
             >
               <Volume2 className="h-7 w-7" />

@@ -918,7 +918,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
                 <div>
                   <h2 className="text-xl font-black">👥 本设备用户档案与备份管理</h2>
                   <p className="text-sm text-[#7A7267]">
-                    所有档案均保存在当前设备本地（不跨设备自动同步），可导出 JSON 备份或在下方清理指定用户
+                    所有档案均保存在当前设备本地（不跨设备自动同步）。JSON 备份涵盖学习进度、树屋贴纸与作品记录，本机 IndexedDB 原声录音暂不随 JSON 导出。
                   </p>
                 </div>
 

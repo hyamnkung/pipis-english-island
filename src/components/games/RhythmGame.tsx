@@ -9,6 +9,7 @@ import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { VocabVisual } from '../VocabVisual';
 import { useIdleHint } from '../../hooks/useIdleHint';
+import { useSafeAdvance } from '../../hooks/useSafeAdvance';
 
 interface RhythmGameProps {
   unit: CurriculumUnit;
@@ -29,6 +30,7 @@ export const RhythmGame: React.FC<RhythmGameProps> = ({
   const [pipiMood, setPipiMood] = useState<PipiMood>('happy');
   const [jumping, setJumping] = useState(false);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
+  const { advancingRef, beginAdvance, reset: resetAdvance } = useSafeAdvance();
 
   const currentWord = words[wordIdx] || words[0];
   const syllables = getWordSyllables(currentWord);
@@ -41,6 +43,7 @@ export const RhythmGame: React.FC<RhythmGameProps> = ({
   };
 
   useEffect(() => {
+    resetAdvance();
     audioEngine.suspendBgm(true);
     setSyllableBeat(0);
     setPipiMood('talking');
@@ -58,13 +61,14 @@ export const RhythmGame: React.FC<RhythmGameProps> = ({
       });
     }
     return () => {
+      resetAdvance();
       audioEngine.suspendBgm(false);
       audioEngine.stopSpeech();
     };
-  }, [wordIdx, currentWord]);
+  }, [wordIdx, currentWord, resetAdvance]);
 
   const handleDrumTap = (idx: number) => {
-    if (idx !== syllableBeat) return;
+    if (idx !== syllableBeat || advancingRef.current) return;
     audioEngine.unlock();
     const next = syllableBeat + 1;
     setSyllableBeat(next);
@@ -82,18 +86,20 @@ export const RhythmGame: React.FC<RhythmGameProps> = ({
 
     if (next >= syllables.length) {
       onLogEvent(currentWord.word, 'rhythm_clap');
-      audioEngine.speak(currentWord.phrase, {
-        onEnd: () => {
-          setTimeout(() => {
-            if (wordIdx + 1 >= words.length) {
-              audioEngine.suspendBgm(false);
-              audioEngine.playFanfare();
-              onComplete();
-            } else {
-              setWordIdx((i) => i + 1);
-            }
-          }, 480);
+      const { onSpeechEnd } = beginAdvance(
+        () => {
+          if (wordIdx + 1 >= words.length) {
+            audioEngine.suspendBgm(false);
+            audioEngine.playFanfare();
+            onComplete();
+          } else {
+            setWordIdx((i) => i + 1);
+          }
         },
+        { delayAfterSpeechMs: 480, failsafeMs: 6500 }
+      );
+      audioEngine.speak(currentWord.phrase, {
+        onEnd: onSpeechEnd,
       });
     }
   };
@@ -115,8 +121,12 @@ export const RhythmGame: React.FC<RhythmGameProps> = ({
           <span className="text-xl font-black text-[#3E3A35]">{syllables.join(' · ')}</span>
           <button
             type="button"
-            onClick={() => audioEngine.speak(`${currentWord.word}!`)}
-            className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35]"
+            disabled={syllableBeat >= syllables.length}
+            onClick={() => {
+              if (advancingRef.current || syllableBeat >= syllables.length) return;
+              audioEngine.speak(`${currentWord.word}!`);
+            }}
+            className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35] disabled:opacity-50"
             aria-label="Replay word"
           >
             <Volume2 className="h-5 w-5" />

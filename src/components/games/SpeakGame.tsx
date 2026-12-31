@@ -12,6 +12,7 @@ import { MagicMachineVisual } from '../MagicMachineVisual';
 import { MicControl, MicPhase } from '../MicControl';
 import { VocabVisual } from '../VocabVisual';
 import { useIdleHint } from '../../hooks/useIdleHint';
+import { useSafeAdvance } from '../../hooks/useSafeAdvance';
 
 interface SpeakGameProps {
   unit: CurriculumUnit;
@@ -36,6 +37,7 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
 
   const sessionRef = useRef<ChildSpeechSession | null>(null);
+  const { advancingRef, beginAdvance, reset: resetAdvance } = useSafeAdvance();
   const currentWord = unit.words[wordIdx];
   const rhythmWords = unit.words.slice(0, 2);
   const activeRhythmWord = rhythmWords[rhythmWordIdx] || unit.words[0];
@@ -59,6 +61,7 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
   };
 
   useEffect(() => {
+    resetAdvance();
     if (phase === 'magic' && currentWord) {
       setMachineTriggered(false);
       setMicError(null);
@@ -81,13 +84,15 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
     }
 
     return () => {
+      resetAdvance();
       sessionRef.current?.stop();
       audioEngine.suspendBgm(false);
       audioEngine.stopSpeech();
     };
-  }, [phase, wordIdx, currentWord]);
+  }, [phase, wordIdx, currentWord, resetAdvance]);
 
   const advanceWord = (evidence: 'voice_recognized' | 'voice_attempt' | 'heard') => {
+    if (advancingRef.current) return;
     sessionRef.current?.stop();
     setMachineTriggered(true);
     setMicPhase('waiting');
@@ -99,16 +104,18 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
     onLogEvent(currentWord.word, evidence);
 
     const sentence = getApplySentence(unit, currentWord);
-    audioEngine.speak(`Wow! ${currentWord.word}! ${sentence}`, {
-      onEnd: () => {
-        setTimeout(() => {
-          if (wordIdx + 1 >= Math.min(3, unit.words.length)) {
-            setPhase('rhythm');
-          } else {
-            setWordIdx((i) => i + 1);
-          }
-        }, 650);
+    const { onSpeechEnd } = beginAdvance(
+      () => {
+        if (wordIdx + 1 >= Math.min(3, unit.words.length)) {
+          setPhase('rhythm');
+        } else {
+          setWordIdx((i) => i + 1);
+        }
       },
+      { delayAfterSpeechMs: 650, failsafeMs: 7000 }
+    );
+    audioEngine.speak(`Wow! ${currentWord.word}! ${sentence}`, {
+      onEnd: onSpeechEnd,
     });
   };
 
@@ -170,7 +177,7 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
   };
 
   const handleDrumTap = (drumIndex: number) => {
-    if (drumIndex !== syllableBeat) return;
+    if (drumIndex !== syllableBeat || advancingRef.current) return;
     audioEngine.unlock();
     const nextBeat = syllableBeat + 1;
     setSyllableBeat(nextBeat);
@@ -182,19 +189,21 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
     if (isLastSyllable) {
       // Log truthfully as rhythm_clap (NOT speakCount!)
       onLogEvent(activeRhythmWord.word, 'rhythm_clap');
-      audioEngine.speak(`${activeRhythmWord.word}!`, {
-        onEnd: () => {
-          setTimeout(() => {
-            if (rhythmWordIdx + 1 >= rhythmWords.length) {
-              audioEngine.suspendBgm(false);
-              audioEngine.playFanfare();
-              onComplete();
-            } else {
-              setRhythmWordIdx((i) => i + 1);
-              setSyllableBeat(0);
-            }
-          }, 550);
+      const { onSpeechEnd } = beginAdvance(
+        () => {
+          if (rhythmWordIdx + 1 >= rhythmWords.length) {
+            audioEngine.suspendBgm(false);
+            audioEngine.playFanfare();
+            onComplete();
+          } else {
+            setRhythmWordIdx((i) => i + 1);
+            setSyllableBeat(0);
+          }
         },
+        { delayAfterSpeechMs: 550, failsafeMs: 6500 }
+      );
+      audioEngine.speak(`${activeRhythmWord.word}!`, {
+        onEnd: onSpeechEnd,
       });
     }
   };
@@ -218,8 +227,12 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
           </span>
           <button
             type="button"
-            onClick={() => audioEngine.speak(activeRhythmWord.word)}
-            className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35]"
+            disabled={syllableBeat >= activeSyllables.length}
+            onClick={() => {
+              if (advancingRef.current || syllableBeat >= activeSyllables.length) return;
+              audioEngine.speak(activeRhythmWord.word);
+            }}
+            className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35] disabled:opacity-50"
             aria-label="Replay rhythm word"
           >
             <Volume2 className="h-5 w-5" />
@@ -287,8 +300,12 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
           </span>
           <button
             type="button"
-            onClick={() => audioEngine.speak(currentWord.word)}
-            className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35]"
+            disabled={machineTriggered}
+            onClick={() => {
+              if (machineTriggered || advancingRef.current) return;
+              audioEngine.speak(currentWord.word);
+            }}
+            className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35] disabled:opacity-50"
             aria-label="Replay word"
           >
             <Volume2 className="h-5 w-5" />
@@ -320,7 +337,10 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
           size={150}
           holdingEmoji={currentWord.emoji}
           speechText={listening ? `Say "${currentWord.word}"!` : undefined}
-          onClick={() => audioEngine.speak(currentWord.word)}
+          onClick={() => {
+            if (machineTriggered || advancingRef.current) return;
+            audioEngine.speak(currentWord.word);
+          }}
         />
 
         <MagicMachineVisual

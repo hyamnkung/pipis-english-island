@@ -1,26 +1,62 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { CurriculumUnit, LevelType, getUnitLevels } from './data/curriculum';
 import { useAppStore } from './store/useAppStore';
 import { audioEngine } from './engine/audioEngine';
 import { ChildHomeHub } from './components/ChildHomeHub';
-import { HomeMap } from './components/HomeMap';
 import { ProfileSelector } from './components/ProfileSelector';
-import { UnitPathView } from './components/UnitPathView';
-import { TreehouseView } from './components/TreehouseView';
-import { SongBoxView } from './components/SongBoxView';
 import { ParentalGate } from './components/ParentalGate';
-import { ParentPortal } from './components/ParentPortal';
-import { SettingsModal } from './components/SettingsModal';
 import { SleepOverlay } from './components/SleepOverlay';
-import { ImmerseGame } from './components/games/ImmerseGame';
-import { PlayGame } from './components/games/PlayGame';
-import { RhythmGame } from './components/games/RhythmGame';
-import { RhymeGame } from './components/games/RhymeGame';
-import { SpeakGame } from './components/games/SpeakGame';
-import { VoiceVolumeGame } from './components/games/VoiceVolumeGame';
-import { ApplyGame } from './components/games/ApplyGame';
-import { UnitCelebration } from './components/games/UnitCelebration';
+
+// Code-split secondary views & learning stages so the child's initial iPad bundle stays fast & lightweight!
+const HomeMap = lazy(() => import('./components/HomeMap').then((m) => ({ default: m.HomeMap })));
+const UnitPathView = lazy(() =>
+  import('./components/UnitPathView').then((m) => ({ default: m.UnitPathView }))
+);
+const TreehouseView = lazy(() =>
+  import('./components/TreehouseView').then((m) => ({ default: m.TreehouseView }))
+);
+const SongBoxView = lazy(() =>
+  import('./components/SongBoxView').then((m) => ({ default: m.SongBoxView }))
+);
+const ParentPortal = lazy(() =>
+  import('./components/ParentPortal').then((m) => ({ default: m.ParentPortal }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const ImmerseGame = lazy(() =>
+  import('./components/games/ImmerseGame').then((m) => ({ default: m.ImmerseGame }))
+);
+const PlayGame = lazy(() =>
+  import('./components/games/PlayGame').then((m) => ({ default: m.PlayGame }))
+);
+const RhythmGame = lazy(() =>
+  import('./components/games/RhythmGame').then((m) => ({ default: m.RhythmGame }))
+);
+const RhymeGame = lazy(() =>
+  import('./components/games/RhymeGame').then((m) => ({ default: m.RhymeGame }))
+);
+const SpeakGame = lazy(() =>
+  import('./components/games/SpeakGame').then((m) => ({ default: m.SpeakGame }))
+);
+const VoiceVolumeGame = lazy(() =>
+  import('./components/games/VoiceVolumeGame').then((m) => ({ default: m.VoiceVolumeGame }))
+);
+const ApplyGame = lazy(() =>
+  import('./components/games/ApplyGame').then((m) => ({ default: m.ApplyGame }))
+);
+const UnitCelebration = lazy(() =>
+  import('./components/games/UnitCelebration').then((m) => ({ default: m.UnitCelebration }))
+);
+
+const StageLoadingFallback: React.FC = () => (
+  <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[#FFFDF7]">
+    <div className="flex h-20 w-20 items-center justify-center rounded-full border-6 border-white bg-[#FFF3E0] text-4xl shadow-lg">
+      🦊
+    </div>
+  </div>
+);
 
 type ScreenState =
   | { view: 'splash' }
@@ -207,6 +243,7 @@ export function App() {
       )}
 
       {/* Full 24-Unit Free Exploration Island Map */}
+      <Suspense fallback={<StageLoadingFallback />}>
       {screen.view === 'map' && activeProfile && (
         <HomeMap
           profileName={activeProfile.name}
@@ -272,6 +309,7 @@ export function App() {
             <PlayGame
               unit={screen.unit}
               wordMastery={state.wordMastery}
+              learningEvents={state.learningEvents}
               onLogEvent={(w, kind) => logLearningEvent(screen.unit.id, 'play', w, kind)}
               onComplete={() => handleFinishLevel(screen.unit, 'play')}
             />
@@ -378,6 +416,7 @@ export function App() {
           onClose={() => setShowSettingsModal(false)}
         />
       )}
+      </Suspense>
 
       {/* Parental Gate Modal */}
       {showParentGate && (

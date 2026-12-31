@@ -981,16 +981,25 @@ export function getWordSyllables(item: VocabItem): string[] {
   return SYLLABLE_DICT[item.word.toLowerCase()] || [item.word];
 }
 
-// Semantically validated review round builder!
+export interface ReviewLearningEventLike {
+  ts: number;
+  word: string;
+  kind: string;
+}
+
+// Semantically validated + adaptive spaced-repetition review round builder!
 // NEVER injects an incompatible word into the current unit's sentence template.
 // Instead:
 // - On Fruits (U3) & Clothes (U8): reinforces prior Colors via natural combos ("red apple", "blue hat")
-// - On Market (U19): reinforces prior Fruits ("Put the apple in the cart!")
+// - On Market (U19): reinforces prior Fruits ("Put the banana in the cart!")
 // - On all other units > 1: reuses a complete, self-contained prior unit's own verified prompt + distractors,
-//   prioritizing words the child has actually seen before (from wordMastery) when available.
+//   adaptively prioritizing (1) weak words last answered with hint, (2) aging words not reviewed in >=3 days,
+//   (3) low-exposure practiced words, with deterministic fallback for first-time learners.
 export function getUnitReviewRound(
   unit: CurriculumUnit,
-  wordMastery?: Record<string, number>
+  wordMastery?: Record<string, number>,
+  learningEvents?: ReviewLearningEventLike[],
+  nowMs: number = Date.now()
 ): ReviewRound | null {
   if (unit.unitNumber <= 1) return null;
 
@@ -1032,11 +1041,81 @@ export function getUnitReviewRound(
     }
   }
 
-  // For all other units: reuse a COMPLETE verified prompt from an earlier unit
-  // (preferring an earlier unit whose words the learner has already practiced)
   const earlierUnits = CURRICULUM_UNITS.filter((u) => u.unitNumber < unit.unitNumber);
   if (earlierUnits.length === 0) return null;
 
+  // Adaptive Spaced-Repetition Scorer using real learningEvents when present
+  if (learningEvents && learningEvents.length > 0) {
+    const wordStats = new Map<
+      string,
+      { lastTs: number; hintCount: number; lastIdKind: string | null; totalEvents: number }
+    >();
+
+    for (const ev of learningEvents) {
+      const key = ev.word.toLowerCase();
+      const prev = wordStats.get(key) || {
+        lastTs: 0,
+        hintCount: 0,
+        lastIdKind: null,
+        totalEvents: 0,
+      };
+      prev.totalEvents += 1;
+      if (ev.kind === 'identified_with_hint') prev.hintCount += 1;
+      if (ev.ts >= prev.lastTs) {
+        prev.lastTs = ev.ts;
+        if (ev.kind === 'identified_with_hint' || ev.kind === 'identified_independent') {
+          prev.lastIdKind = ev.kind;
+        }
+      }
+      wordStats.set(key, prev);
+    }
+
+    const DAY_MS = 86_400_000;
+    let bestScore = -1;
+    let bestUnit: CurriculumUnit | null = null;
+    let bestWord: VocabItem | null = null;
+
+    for (const eu of earlierUnits) {
+      for (const w of eu.words) {
+        const st = wordStats.get(w.word.toLowerCase());
+        if (!st) continue;
+
+        let score = 0;
+        // 1. Weak word: most recent identification needed a hint
+        if (st.lastIdKind === 'identified_with_hint') score += 120;
+        score += Math.min(60, st.hintCount * 20);
+
+        // 2. Forgetting curve: words unseen for >= 3 days rise in priority
+        const daysSince = Math.max(0, (nowMs - st.lastTs) / DAY_MS);
+        if (daysSince >= 3) {
+          score += 50 + Math.min(60, Math.floor(daysSince) * 8);
+        } else if (daysSince >= 1) {
+          score += 15;
+        }
+
+        // 3. Low total exposure gently nudges newer practiced words
+        const mastery = wordMastery?.[w.word] ?? st.totalEvents;
+        if (mastery <= 2) score += 12;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestUnit = eu;
+          bestWord = w;
+        }
+      }
+    }
+
+    if (bestUnit && bestWord && bestScore > 0) {
+      return {
+        target: bestWord,
+        prompt: bestUnit.playPromptTemplate.replace('{word}', bestWord.word),
+        praise: `Yay! ${bestWord.word}! Good job!`,
+        distractors: bestUnit.words.filter((w) => w.id !== bestWord.id).slice(0, 3),
+      };
+    }
+  }
+
+  // Deterministic verified fallback for brand-new learners without prior event history
   let sourceUnit = earlierUnits[earlierUnits.length - 1];
   if (wordMastery && Object.keys(wordMastery).length > 0) {
     const practicedUnits = earlierUnits.filter((u) =>

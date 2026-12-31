@@ -9,6 +9,7 @@ import { GoofyRobot } from '../GoofyRobot';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { useIdleHint } from '../../hooks/useIdleHint';
+import { useSafeAdvance } from '../../hooks/useSafeAdvance';
 
 interface RhymeGameProps {
   unit: CurriculumUnit;
@@ -29,6 +30,7 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
   const [wrongTry, setWrongTry] = useState(false);
   const [singing, setSinging] = useState(false);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
+  const { advancingRef, beginAdvance, reset: resetAdvance } = useSafeAdvance();
 
   const current = rounds[roundIdx];
   const showHandDemo = useIdleHint(!matched && !singing, `${roundIdx}-${wrongTry}`, 6500);
@@ -50,7 +52,7 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
   };
 
   const playRoundIntro = () => {
-    if (!current) return;
+    if (!current || matched || advancingRef.current) return;
     setSinging(true);
     audioEngine.playBirdChirp();
     audioEngine.speakSequence(
@@ -67,11 +69,13 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
   };
 
   useEffect(() => {
+    resetAdvance();
     audioEngine.suspendBgm(true);
     setMatched(false);
     setWrongTry(false);
     playRoundIntro();
     return () => {
+      resetAdvance();
       audioEngine.suspendBgm(false);
       audioEngine.stopSpeech();
     };
@@ -81,7 +85,7 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
   if (!current) return null;
 
   const handlePick = (choice: { word: string; emoji: string; isMatch: boolean }) => {
-    if (matched) return;
+    if (matched || advancingRef.current) return;
     audioEngine.unlock();
 
     if (choice.isMatch) {
@@ -94,19 +98,25 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
       spawnBurst(64, 52);
       onLogEvent(`${current.anchorWord}-${current.matchWord}`, 'rhyme_matched');
 
+      const { onSpeechEnd } = beginAdvance(
+        () => {
+          setSinging(false);
+          if (roundIdx + 1 >= rounds.length) {
+            audioEngine.suspendBgm(false);
+            audioEngine.playFanfare();
+            onComplete();
+          } else {
+            setRoundIdx((r) => r + 1);
+          }
+        },
+        { delayAfterSpeechMs: 550, failsafeMs: 6500 }
+      );
+
       audioEngine.speak(`Yay! ${current.anchorWord} and ${current.matchWord} rhyme!`, {
         speaker: 'bluebird',
         onEnd: () => {
           setSinging(false);
-          setTimeout(() => {
-            if (roundIdx + 1 >= rounds.length) {
-              audioEngine.suspendBgm(false);
-              audioEngine.playFanfare();
-              onComplete();
-            } else {
-              setRoundIdx((r) => r + 1);
-            }
-          }, 550);
+          onSpeechEnd();
         },
       });
     } else {
@@ -116,6 +126,7 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
       audioEngine.speak('Oops! Try again!', {
         speaker: 'robot',
         onEnd: () => {
+          if (advancingRef.current) return;
           audioEngine.speakSequence(
             [`${choice.word}!`, `Which word rhymes with ${current.anchorWord}?`],
             { speaker: 'bluebird', gapMs: 220 }
@@ -160,8 +171,9 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
           <button
             type="button"
             onClick={() => {
+              if (matched || advancingRef.current) return;
               audioEngine.playDrumBeat(true);
-              audioEngine.speak(`${current.anchorWord}!`);
+              audioEngine.speak(`${current.anchorWord}!`, { speaker: 'bluebird' });
             }}
             className={`jelly-btn flex h-36 w-56 items-center justify-center gap-4 rounded-[2.6rem] border-8 border-white bg-[#FFF8E1] shadow-2xl transition-all ${
               matched ? '-translate-y-5 scale-110 ring-6 ring-[#FFD54F] animate-bounce' : ''
@@ -178,8 +190,9 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
 
           <button
             type="button"
+            disabled={matched}
             onClick={playRoundIntro}
-            className="jelly-btn flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl"
+            className="jelly-btn flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl disabled:opacity-50"
             aria-label="Replay rhyme prompt"
           >
             <Volume2 className="h-7 w-7" />
@@ -213,11 +226,13 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
                 {/* Preview sound button so child can listen before choosing! */}
                 <button
                   type="button"
+                  disabled={matched}
                   onClick={() => {
+                    if (matched || advancingRef.current) return;
                     audioEngine.playClick();
-                    audioEngine.speak(`${c.word}!`);
+                    audioEngine.speak(`${c.word}!`, { speaker: 'bluebird' });
                   }}
-                  className="jelly-btn flex h-11 items-center gap-1.5 rounded-full border-3 border-white bg-white/90 px-4 text-sm font-black text-[#4FC3F7] shadow"
+                  className="jelly-btn flex h-11 items-center gap-1.5 rounded-full border-3 border-white bg-white/90 px-4 text-sm font-black text-[#4FC3F7] shadow disabled:opacity-50"
                   aria-label={`Listen to ${c.word}`}
                 >
                   <Volume2 className="h-4 w-4" />

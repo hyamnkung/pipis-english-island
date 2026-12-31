@@ -1,7 +1,76 @@
 // Chunked Resumable Offline Pack Downloader (Cache Storage API — iPad Safari PWA compatible)
 
-export const SHELL_CACHE_NAME = 'pipi-app-shell-v8';
+export const SHELL_CACHE_NAME = 'pipi-app-shell-v9';
 export const AUDIO_CACHE_NAME = 'pipi-audio-packs-v1';
+
+export interface StoragePersistenceStatus {
+  supported: boolean;
+  persisted: boolean;
+  usageMB: number | null;
+  quotaMB: number | null;
+  remainingMB: number | null;
+  lowSpaceWarning: boolean;
+}
+
+export async function inspectStoragePersistence(): Promise<StoragePersistenceStatus> {
+  if (typeof navigator === 'undefined' || !navigator.storage) {
+    return {
+      supported: false,
+      persisted: false,
+      usageMB: null,
+      quotaMB: null,
+      remainingMB: null,
+      lowSpaceWarning: false,
+    };
+  }
+  let persisted = false;
+  let usageMB: number | null = null;
+  let quotaMB: number | null = null;
+  let remainingMB: number | null = null;
+
+  try {
+    if (typeof navigator.storage.persisted === 'function') {
+      persisted = await navigator.storage.persisted();
+    }
+  } catch {
+    persisted = false;
+  }
+
+  try {
+    if (typeof navigator.storage.estimate === 'function') {
+      const est = await navigator.storage.estimate();
+      if (typeof est.usage === 'number') usageMB = Number((est.usage / 1024 / 1024).toFixed(1));
+      if (typeof est.quota === 'number' && est.quota > 0) {
+        quotaMB = Number((est.quota / 1024 / 1024).toFixed(0));
+        remainingMB = Number(
+          Math.max(0, (est.quota - (est.usage || 0)) / 1024 / 1024).toFixed(0)
+        );
+      }
+    }
+  } catch {
+    // ignore estimate unsupported
+  }
+
+  return {
+    supported: typeof navigator.storage.persist === 'function',
+    persisted,
+    usageMB,
+    quotaMB,
+    remainingMB,
+    lowSpaceWarning: remainingMB !== null && remainingMB < 65,
+  };
+}
+
+export async function requestStoragePersistence(): Promise<StoragePersistenceStatus> {
+  if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+    try {
+      await navigator.storage.persist();
+    } catch {
+      // ignore denial / Safari fallback
+    }
+  }
+  return inspectStoragePersistence();
+}
 
 export interface AppShellStatus {
   swSupported: boolean;
@@ -30,16 +99,30 @@ function getAudioUrl(filename: string): string {
   return new URL(`./audio/${filename}`, window.location.href).href;
 }
 
-function getCoreShellUrls(): string[] {
+async function getCoreShellUrls(): Promise<string[]> {
   const urls = new Set<string>([
     new URL('./', window.location.href).href,
     new URL('./index.html', window.location.href).href,
     new URL('./manifest.webmanifest', window.location.href).href,
     new URL('./icon.svg', window.location.href).href,
+    new URL('./shell-assets.json', window.location.href).href,
     new URL('./audio/manifest.json', window.location.href).href,
     new URL('./audio/unit-packs.json', window.location.href).href,
   ]);
-  // Also include the currently loaded hashed JS & CSS bundles from the DOM!
+  // Include all lazy-loaded production JS & CSS chunks emitted into shell-assets.json!
+  try {
+    const res = await fetch('./shell-assets.json');
+    if (res.ok) {
+      const list = (await res.json()) as string[];
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          urls.add(new URL(item, window.location.href).href);
+        }
+      }
+    }
+  } catch {
+    // Fallback to currently loaded DOM scripts/stylesheets (e.g. in dev server)
+  }
   if (typeof document !== 'undefined') {
     document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
       const raw = el.getAttribute('src') || el.getAttribute('href');
@@ -65,7 +148,7 @@ export async function inspectAppShellStatus(): Promise<AppShellStatus> {
     }
   }
 
-  const required = getCoreShellUrls();
+  const required = await getCoreShellUrls();
   if (typeof caches === 'undefined') {
     return { swSupported, swActive, cachedAssets: 0, requiredAssets: required.length, ready: false };
   }
@@ -88,7 +171,7 @@ export async function inspectAppShellStatus(): Promise<AppShellStatus> {
 export async function ensureAppShellCached(): Promise<AppShellStatus> {
   if (typeof caches !== 'undefined') {
     const cache = await caches.open(SHELL_CACHE_NAME);
-    const urls = getCoreShellUrls();
+    const urls = await getCoreShellUrls();
     await Promise.all(
       urls.map(async (url) => {
         try {
@@ -142,6 +225,8 @@ export async function downloadPackResumable(
   if (typeof caches === 'undefined') {
     return { downloaded: 0, total: pack.files.length, complete: false };
   }
+  // Best-effort request persistent storage on user-initiated download so iPad Safari won't evict offline packs!
+  void requestStoragePersistence();
   const cache = await caches.open(AUDIO_CACHE_NAME);
   const total = pack.files.length;
   let downloaded = 0;

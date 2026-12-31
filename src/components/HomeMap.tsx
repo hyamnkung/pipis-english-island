@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Lock, Music, Trees, Volume2, VolumeX, Shield, SkipForward } from 'lucide-react';
+import { Lock, Music, Trees, Volume2, VolumeX, Shield, SkipForward, Settings } from 'lucide-react';
 import { CURRICULUM_UNITS, STAGES, CurriculumUnit, LevelType } from '../data/curriculum';
 import { audioEngine } from '../engine/audioEngine';
 import { PipiMascot } from './PipiMascot';
@@ -18,6 +18,7 @@ interface HomeMapProps {
   onOpenTreehouse: () => void;
   onOpenSongBox: () => void;
   onOpenParentGate: () => void;
+  onOpenSettings: () => void;
   onSwitchUser: () => void;
 }
 
@@ -41,6 +42,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   onOpenTreehouse,
   onOpenSongBox,
   onOpenParentGate,
+  onOpenSettings,
   onSwitchUser,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -134,6 +136,18 @@ export const HomeMap: React.FC<HomeMapProps> = ({
             aria-label="Toggle music"
           >
             {bgmEnabled ? <Volume2 className="h-6 w-6" /> : <VolumeX className="h-6 w-6 text-[#9E9E9E]" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playClick();
+              onOpenSettings();
+            }}
+            className="jelly-btn flex h-13 w-13 items-center justify-center rounded-full border-4 border-white bg-white/90 text-[#5C544B] shadow-md"
+            title="设置与离线资源下载"
+            aria-label="Settings"
+          >
+            <Settings className="h-6 w-6" />
           </button>
         </div>
       </div>

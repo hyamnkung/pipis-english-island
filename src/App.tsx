@@ -10,6 +10,7 @@ import { TreehouseView } from './components/TreehouseView';
 import { SongBoxView } from './components/SongBoxView';
 import { ParentalGate } from './components/ParentalGate';
 import { ParentPortal } from './components/ParentPortal';
+import { SettingsModal } from './components/SettingsModal';
 import { SleepOverlay } from './components/SleepOverlay';
 import { ImmerseGame } from './components/games/ImmerseGame';
 import { PlayGame } from './components/games/PlayGame';
@@ -59,6 +60,7 @@ export function App() {
 
   const [screen, setScreen] = useState<ScreenState>({ view: 'splash' });
   const [showParentGate, setShowParentGate] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showSleepOverlay, setShowSleepOverlay] = useState(false);
   const [exitTapHint, setExitTapHint] = useState(false);
   const sessionMinutesRef = useRef(0);
@@ -156,6 +158,7 @@ export function App() {
           onCreate={(name, avatar) => createProfile(name, avatar)}
           onClearData={(id) => clearProfileData(id)}
           onDelete={(id) => deleteProfile(id)}
+          onOpenSettings={() => setShowSettingsModal(true)}
         />
       )}
 
@@ -174,6 +177,7 @@ export function App() {
           onOpenTreehouse={() => setScreen({ view: 'treehouse' })}
           onOpenSongBox={() => setScreen({ view: 'songbox' })}
           onOpenParentGate={() => setShowParentGate(true)}
+          onOpenSettings={() => setShowSettingsModal(true)}
           onSwitchUser={handleSwitchUser}
         />
       )}
@@ -299,6 +303,15 @@ export function App() {
             setShowSleepOverlay(true);
           }}
           onClose={() => setScreen({ view: 'map' })}
+        />
+      )}
+
+      {/* Settings & Offline Resource Status Modal */}
+      {showSettingsModal && (
+        <SettingsModal
+          settings={state.settings}
+          onUpdateSettings={activeProfile ? updateSettings : undefined}
+          onClose={() => setShowSettingsModal(false)}
         />
       )}
 

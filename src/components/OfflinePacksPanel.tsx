@@ -1,10 +1,24 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Download, Pause, Play, Trash2, CheckCircle2, Wifi, WifiOff, HardDrive } from 'lucide-react';
+import {
+  Download,
+  Pause,
+  Play,
+  Trash2,
+  CheckCircle2,
+  Wifi,
+  WifiOff,
+  HardDrive,
+  RefreshCw,
+  AlertCircle,
+} from 'lucide-react';
 import {
   OfflineUnitPack,
   PackStatus,
+  AppShellStatus,
   loadUnitPacks,
   inspectPackStatus,
+  inspectAppShellStatus,
+  ensureAppShellCached,
   downloadPackResumable,
   deletePackCache,
   clearAllOfflineAudio,
@@ -13,6 +27,8 @@ import {
 export const OfflinePacksPanel: React.FC = () => {
   const [packs, setPacks] = useState<OfflineUnitPack[]>([]);
   const [statuses, setStatuses] = useState<Record<string, PackStatus>>({});
+  const [shellStatus, setShellStatus] = useState<AppShellStatus | null>(null);
+  const [cachingShell, setCachingShell] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [queueRunning, setQueueRunning] = useState(false);
   const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -20,9 +36,11 @@ export const OfflinePacksPanel: React.FC = () => {
   const stopQueueRef = useRef(false);
 
   const refreshAllStatuses = async (list: OfflineUnitPack[]) => {
-    const entries = await Promise.all(
-      list.map(async (p) => [p.id, await inspectPackStatus(p)] as const)
-    );
+    const [shell, entries] = await Promise.all([
+      inspectAppShellStatus(),
+      Promise.all(list.map(async (p) => [p.id, await inspectPackStatus(p)] as const)),
+    ]);
+    setShellStatus(shell);
     setStatuses(Object.fromEntries(entries));
   };
 
@@ -68,6 +86,13 @@ export const OfflinePacksPanel: React.FC = () => {
     }
   };
 
+  const handleEnsureShell = async () => {
+    setCachingShell(true);
+    const st = await ensureAppShellCached();
+    setShellStatus(st);
+    setCachingShell(false);
+  };
+
   const handleDownloadAll = async () => {
     if (queueRunning) {
       handlePause();
@@ -75,6 +100,12 @@ export const OfflinePacksPanel: React.FC = () => {
     }
     stopQueueRef.current = false;
     setQueueRunning(true);
+
+    // Ensure App Shell is cached first so the app opens completely offline!
+    if (!shellStatus?.ready) {
+      const sh = await ensureAppShellCached();
+      setShellStatus(sh);
+    }
 
     for (const pack of packs) {
       if (stopQueueRef.current) break;
@@ -110,6 +141,15 @@ export const OfflinePacksPanel: React.FC = () => {
   };
 
   const completedPacks = packs.filter((p) => statuses[p.id]?.complete).length;
+  const partialPacks = packs.filter((p) => {
+    const st = statuses[p.id];
+    return st && st.downloaded > 0 && !st.complete;
+  }).length;
+  const totalFiles = packs.reduce((sum, p) => sum + (statuses[p.id]?.total ?? p.files.length), 0);
+  const downloadedFiles = packs.reduce((sum, p) => sum + (statuses[p.id]?.downloaded ?? 0), 0);
+  const overallPct = totalFiles > 0 ? Math.round((downloadedFiles / totalFiles) * 100) : 0;
+  const allPacksDone = packs.length > 0 && completedPacks === packs.length;
+  const fullyOfflineReady = allPacksDone && Boolean(shellStatus?.ready);
   const cachedMB = packs
     .reduce((sum, p) => {
       const st = statuses[p.id];
@@ -121,37 +161,96 @@ export const OfflinePacksPanel: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      {/* iPad Safari PWA Offline Guide Banner */}
-      <div className="rounded-3xl border-2 border-[#B3E5FC] bg-[#E8F6FD] p-5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-base font-black text-[#0277BD]">
-            <HardDrive className="h-5 w-5" />
-            <span>📱 iPad Safari 主屏幕离线练习指南</span>
+      {/* Global All-In-One Offline Readiness Verdict Card */}
+      <div
+        className={`rounded-3xl border-2 p-5 shadow-sm ${
+          fullyOfflineReady
+            ? 'border-[#81C784] bg-[#E8F5E9]'
+            : 'border-[#FFE082] bg-[#FFFDF2]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            {fullyOfflineReady ? (
+              <CheckCircle2 className="h-9 w-9 flex-shrink-0 text-[#2E7D32]" />
+            ) : (
+              <AlertCircle className="h-9 w-9 flex-shrink-0 text-[#F57C00]" />
+            )}
+            <div>
+              <div
+                className={`text-lg font-black ${
+                  fullyOfflineReady ? 'text-[#1B5E20]' : 'text-[#E65100]'
+                }`}
+              >
+                {fullyOfflineReady
+                  ? '全部离线资源已下载完成，可完全断网运行！'
+                  : allPacksDone
+                  ? '语音小包已全部完成，点击下方补齐应用核心壳即可 100% 离线'
+                  : `离线资源尚未全部下载完成（总进度 ${overallPct}%）`}
+              </div>
+              <div className="mt-0.5 text-xs font-bold text-[#5C544B]">
+                音频文件：{downloadedFiles} / {totalFiles} 条 · 已完成 {completedPacks}/{packs.length} 个小包
+                {partialPacks > 0 ? ` · ${partialPacks} 个小包已保存断点可续传` : ''}
+              </div>
+            </div>
           </div>
+
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black ${
-              online ? 'bg-[#E8F5E9] text-[#2E7D32]' : 'bg-[#FFEBEE] text-[#C62828]'
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-black ${
+              online ? 'bg-white text-[#2E7D32] shadow-xs' : 'bg-[#FFEBEE] text-[#C62828]'
             }`}
           >
             {online ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-            {online ? '在线中' : '已进入离线模式'}
+            {online ? '网络在线' : '当前离线模式'}
           </span>
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-[#37474F]">
-          1. 在 iPad Safari 打开本站 HTTPS 地址 → 点击右上角<strong>「分享」→「添加到主屏幕」</strong>。<br />
-          2. 在此处按需下载下方<strong>独立小包（每包约 1.2～1.5 MB）</strong>；下载支持<strong>随时暂停与断点续传</strong>（断网或关闭页面后再点下载，会自动跳过已缓存文件继续下载）。<br />
-          3. 下载完成后，即可在飞机、车内或无 Wi-Fi 环境下直接从主屏幕全屏离线练习！
-        </p>
+
+        {/* Overall Progress Bar */}
+        <div className="mt-3.5 h-3 w-full overflow-hidden rounded-full bg-white/80 shadow-inner">
+          <div
+            className="h-full rounded-full transition-all duration-200"
+            style={{
+              width: `${overallPct}%`,
+              backgroundColor: fullyOfflineReady ? '#43A047' : '#FF8A65',
+            }}
+          />
+        </div>
+
+        {/* Layer 1: App Shell / Service Worker Status Row */}
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/85 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 font-bold text-[#3E3A35]">
+            <HardDrive className="h-4 w-4 text-[#4FC3F7]" />
+            <span>
+              应用核心程序壳（HTML/JS/CSS/图标）：
+              {shellStatus
+                ? `${shellStatus.cachedAssets}/${shellStatus.requiredAssets} 项已缓存 · 离线引擎 ${
+                    shellStatus.swActive ? '已激活 ✓' : '待激活'
+                  }`
+                : '检测中...'}
+            </span>
+          </div>
+          {!shellStatus?.ready && (
+            <button
+              type="button"
+              disabled={!online || cachingShell}
+              onClick={handleEnsureShell}
+              className="jelly-btn flex items-center gap-1 rounded-full bg-[#4FC3F7] px-3 py-1 text-xs font-black text-white disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${cachingShell ? 'animate-spin' : ''}`} />
+              补齐核心缓存
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Summary & Batch Controls */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-5 shadow-sm">
         <div>
-          <div className="text-lg font-black">
-            离线语音包进度：{completedPacks} / {packs.length} 小包已完成
+          <div className="text-base font-black">
+            分包语音下载管理（{cachedMB} MB / {totalMB} MB）
           </div>
           <div className="text-xs font-bold text-[#7A7267]">
-            已缓存约 {cachedMB} MB / 共 {totalMB} MB（分 25 个独立小包，支持断点续传）
+            共 25 个独立小包（每包约 1.2～1.5 MB），下载中随时可暂停，断网重启后自动从断点继续
           </div>
         </div>
 

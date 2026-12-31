@@ -1,6 +1,15 @@
 // Chunked Resumable Offline Pack Downloader (Cache Storage API — iPad Safari PWA compatible)
 
+export const SHELL_CACHE_NAME = 'pipi-app-shell-v5';
 export const AUDIO_CACHE_NAME = 'pipi-audio-packs-v1';
+
+export interface AppShellStatus {
+  swSupported: boolean;
+  swActive: boolean;
+  cachedAssets: number;
+  requiredAssets: number;
+  ready: boolean;
+}
 
 export interface OfflineUnitPack {
   id: string;
@@ -19,6 +28,82 @@ export interface PackStatus {
 
 function getAudioUrl(filename: string): string {
   return new URL(`./audio/${filename}`, window.location.href).href;
+}
+
+function getCoreShellUrls(): string[] {
+  const urls = new Set<string>([
+    new URL('./', window.location.href).href,
+    new URL('./index.html', window.location.href).href,
+    new URL('./manifest.webmanifest', window.location.href).href,
+    new URL('./icon.svg', window.location.href).href,
+    new URL('./audio/manifest.json', window.location.href).href,
+    new URL('./audio/unit-packs.json', window.location.href).href,
+  ]);
+  // Also include the currently loaded hashed JS & CSS bundles from the DOM!
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+      const raw = el.getAttribute('src') || el.getAttribute('href');
+      if (raw && !raw.startsWith('http://') && !raw.startsWith('https://')) {
+        urls.add(new URL(raw, window.location.href).href);
+      } else if (raw && raw.startsWith(window.location.origin)) {
+        urls.add(raw);
+      }
+    });
+  }
+  return Array.from(urls);
+}
+
+export async function inspectAppShellStatus(): Promise<AppShellStatus> {
+  const swSupported = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+  let swActive = false;
+  if (swSupported) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('./');
+      swActive = Boolean(reg?.active || navigator.serviceWorker.controller);
+    } catch {
+      swActive = false;
+    }
+  }
+
+  const required = getCoreShellUrls();
+  if (typeof caches === 'undefined') {
+    return { swSupported, swActive, cachedAssets: 0, requiredAssets: required.length, ready: false };
+  }
+
+  let cachedAssets = 0;
+  for (const url of required) {
+    const match = await caches.match(url);
+    if (match) cachedAssets++;
+  }
+
+  return {
+    swSupported,
+    swActive,
+    cachedAssets,
+    requiredAssets: required.length,
+    ready: cachedAssets >= required.length && (swActive || window.location.protocol !== 'https:'),
+  };
+}
+
+export async function ensureAppShellCached(): Promise<AppShellStatus> {
+  if (typeof caches !== 'undefined') {
+    const cache = await caches.open(SHELL_CACHE_NAME);
+    const urls = getCoreShellUrls();
+    await Promise.all(
+      urls.map(async (url) => {
+        try {
+          const hit = await cache.match(url);
+          if (!hit) {
+            const res = await fetch(url);
+            if (res.ok) await cache.put(url, res.clone());
+          }
+        } catch {
+          // ignore offline fetch failure
+        }
+      })
+    );
+  }
+  return inspectAppShellStatus();
 }
 
 export async function loadUnitPacks(): Promise<OfflineUnitPack[]> {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Play, Trash2, ArrowLeft, RotateCcw } from 'lucide-react';
+import { Plus, Play, Trash2, ArrowLeft, RotateCcw, Settings } from 'lucide-react';
 import { UserProfile } from '../store/useAppStore';
 import { SceneBackdrop } from './SceneBackdrop';
 import { PipiMascot } from './PipiMascot';
@@ -11,6 +11,7 @@ interface ProfileSelectorProps {
   onCreate: (name: string, avatar: string) => UserProfile;
   onClearData: (id: string) => void;
   onDelete: (id: string) => void;
+  onOpenSettings: () => void;
 }
 
 const AVATARS = ['🦊', '🐻', '🐰', '🐼', '🦁', '🐥'];
@@ -21,6 +22,7 @@ export const ProfileSelector: React.FC<ProfileSelectorProps> = ({
   onCreate,
   onClearData,
   onDelete,
+  onOpenSettings,
 }) => {
   const [creating, setCreating] = useState(profiles.length === 0);
   const [name, setName] = useState('');
@@ -45,6 +47,20 @@ export const ProfileSelector: React.FC<ProfileSelectorProps> = ({
   return (
     <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden px-6 py-6">
       <SceneBackdrop zone="meadow" />
+
+      {/* Top-Right Quick Settings / Offline Resource Checker */}
+      <button
+        type="button"
+        onClick={() => {
+          audioEngine.playClick();
+          onOpenSettings();
+        }}
+        style={{ top: 'max(28px, calc(env(safe-area-inset-top) + 10px))' }}
+        className="jelly-btn absolute right-6 z-20 flex h-13 items-center gap-2 rounded-full border-4 border-white bg-white/95 px-4 text-sm font-black text-[#5C544B] shadow-lg"
+      >
+        <Settings className="h-5 w-5 text-[#4FC3F7]" />
+        <span>设置 / 离线包</span>
+      </button>
 
       <div className="relative z-10 flex w-full max-w-4xl flex-col items-center">
         <div className="mb-2 flex items-center gap-4">

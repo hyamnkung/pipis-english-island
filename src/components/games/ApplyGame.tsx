@@ -60,6 +60,7 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
   const [recordedObjectUrl, setRecordedObjectUrl] = useState<string | null>(null);
   const [hasRecorded, setHasRecorded] = useState(false);
   const [savedArtifact, setSavedArtifact] = useState(false);
+  const [socialTurn2, setSocialTurn2] = useState<'idle' | 'asking' | 'done'>('idle');
   const [activeComicPanel, setActiveComicPanel] = useState<0 | 1 | 2>(0);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
   const isRecording = micPhase === 'listening';
@@ -216,6 +217,10 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
     spawnBurst(68, 48);
 
     onLogEvent(primaryWord.word, 'recording_saved');
+    onLogEvent(primaryWord.word, 'turn_taken');
+    if (/I like|I want|Here is|Put on/i.test(dubbingSentence)) {
+      onLogEvent(primaryWord.word, 'chunk_understood');
+    }
     onSaveRecording({
       unitId: unit.id,
       unitTitle: unit.title,
@@ -230,8 +235,14 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
     setTimeout(() => playFullComic(objUrl), 400);
   };
 
-  const handleFinishUnit = () => {
-    // If child finished without recording audio, honestly save the visual scene postcard (hasAudio: false)
+  const handleTriggerTurn2OrFinish = () => {
+    // Log turn-taking & social chunk evidence honestly
+    onLogEvent(primaryWord.word, 'turn_taken');
+    if (/I like|I want|Here is|Put on/i.test(dubbingSentence)) {
+      onLogEvent(primaryWord.word, 'chunk_understood');
+    }
+
+    // Save visual postcard if child completed without recording audio
     if (!savedArtifact) {
       onSaveRecording({
         unitId: unit.id,
@@ -244,8 +255,33 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
       });
       setSavedArtifact(true);
     }
+
+    // Stage 4 (L4 Role Play & Output): add Turn 2 cross-unit social chunk ("Here you are!" -> "Thank you!")
+    if (unit.stage === 4 && socialTurn2 === 'idle') {
+      setSocialTurn2('asking');
+      setActiveComicPanel(1);
+      audioEngine.speak('Here you are!', {
+        onEnd: () => setActiveComicPanel(2),
+      });
+      return;
+    }
+
     audioEngine.playFanfare();
     onComplete();
+  };
+
+  const handleRespondThankYou = () => {
+    setSocialTurn2('done');
+    audioEngine.playMagicSparkle();
+    spawnBurst(66, 52);
+    onLogEvent('thank you', 'chunk_understood');
+    onLogEvent('thank you', 'turn_taken');
+    audioEngine.speak('Thank you!', {
+      onEnd: () => {
+        audioEngine.playFanfare();
+        setTimeout(() => onComplete(), 550);
+      },
+    });
   };
 
   // ==================== PHASE 2: 2-PANEL COMIC MINI DUBBING THEATER ====================
@@ -361,44 +397,68 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
           </div>
         </div>
 
-        {/* Bottom Honest Controls: Record (Optional) + Play (only if real recording) + Finish */}
-        <div className="relative z-10 flex items-end justify-center gap-4 pb-1">
-          <MicControl
-            phase={isPlayingComic ? 'waiting' : micPhase}
-            volume={volume}
-            errorMessage={micError}
-            stopMode
-            accentColor="#F06292"
-            readyLabel={hasRecorded ? '重新录制原声' : '录制你的回答'}
-            listeningLabel={`录音中！请说 “${dubbingSentence}”`}
-            disabled={isPlayingComic}
-            onPress={() => (isRecording ? handleStopRecord() : handleStartRecord())}
-          />
-
-          {hasRecorded && recordedObjectUrl && !isRecording && !isPlayingComic && (
+        {/* Bottom Honest Controls OR Stage 4 Turn-2 Polite Exchange ("Here you are!" -> "Thank you!") */}
+        {socialTurn2 === 'asking' ? (
+          <div className="relative z-10 flex flex-col items-center gap-3 pb-2 animate-pop-in">
+            <div className="rounded-full border-4 border-white bg-[#FFF8E1] px-6 py-1.5 text-lg font-black text-[#E65100] shadow-lg">
+              🎁 小伙伴递给你说：“Here you are!” — 点下面礼貌回应吧！
+            </div>
             <button
               type="button"
-              onClick={() => playFullComic(recordedObjectUrl)}
-              className="jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#4FC3F7] px-6 text-lg font-black text-white shadow-2xl"
+              onClick={handleRespondThankYou}
+              className="jelly-btn flex h-20 items-center gap-3 rounded-full border-6 border-white bg-[#66BB6A] px-10 text-2xl font-black text-white shadow-2xl animate-breathe"
             >
-              <Play className="h-6 w-6 fill-current" />
-              <span>回放原声漫画</span>
+              <span>😊</span>
+              <span>“Thank you!”</span>
             </button>
-          )}
+          </div>
+        ) : (
+          <div className="relative z-10 flex items-end justify-center gap-4 pb-1">
+            <MicControl
+              phase={isPlayingComic ? 'waiting' : micPhase}
+              volume={volume}
+              errorMessage={micError}
+              stopMode
+              accentColor="#F06292"
+              readyLabel={hasRecorded ? '重新录制原声' : '录制你的回答'}
+              listeningLabel={`录音中！请说 “${dubbingSentence}”`}
+              disabled={isPlayingComic}
+              onPress={() => (isRecording ? handleStopRecord() : handleStartRecord())}
+            />
 
-          {!isRecording && !isPlayingComic && (
-            <button
-              type="button"
-              onClick={handleFinishUnit}
-              className={`jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white px-7 text-lg font-black text-white shadow-2xl ${
-                hasRecorded ? 'bg-[#66BB6A] animate-breathe' : 'bg-[#81C784]'
-              }`}
-            >
-              <Check className="h-7 w-7 stroke-[3.5]" />
-              <span>{hasRecorded ? '完成本课！' : '不录音直接完成'}</span>
-            </button>
-          )}
-        </div>
+            {hasRecorded && recordedObjectUrl && !isRecording && !isPlayingComic && (
+              <button
+                type="button"
+                onClick={() => playFullComic(recordedObjectUrl)}
+                className="jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#4FC3F7] px-6 text-lg font-black text-white shadow-2xl"
+              >
+                <Play className="h-6 w-6 fill-current" />
+                <span>回放原声漫画</span>
+              </button>
+            )}
+
+            {!isRecording && !isPlayingComic && (
+              <button
+                type="button"
+                onClick={handleTriggerTurn2OrFinish}
+                className={`jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white px-7 text-lg font-black text-white shadow-2xl ${
+                  hasRecorded ? 'bg-[#66BB6A] animate-breathe' : 'bg-[#81C784]'
+                }`}
+              >
+                <Check className="h-7 w-7 stroke-[3.5]" />
+                <span>
+                  {unit.stage === 4
+                    ? hasRecorded
+                      ? '继续下一轮对话 ➜'
+                      : '不录音继续对话 ➜'
+                    : hasRecorded
+                    ? '完成本课！'
+                    : '不录音直接完成'}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }

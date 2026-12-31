@@ -1,6 +1,6 @@
 // Chunked Resumable Offline Pack Downloader (Cache Storage API — iPad Safari PWA compatible)
 
-export const SHELL_CACHE_NAME = 'pipi-app-shell-v6';
+export const SHELL_CACHE_NAME = 'pipi-app-shell-v7';
 export const AUDIO_CACHE_NAME = 'pipi-audio-packs-v1';
 
 export interface AppShellStatus {

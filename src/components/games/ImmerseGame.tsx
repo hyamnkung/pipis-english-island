@@ -34,10 +34,12 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
   const [showHandHint, setShowHandHint] = useState(false);
   const [pipiMood, setPipiMood] = useState<PipiMood>('happy');
   const [chantLineIdx, setChantLineIdx] = useState<number>(-1);
+  const [stressBeat, setStressBeat] = useState<number>(-1); // 0, 1, 2 timed stress jumps during each chant line!
   const [chantDone, setChantDone] = useState(false);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
   const chantCancelRef = useRef(false);
   const hintTimerRef = useRef<number | null>(null);
+  const beatTimersRef = useRef<number[]>([]);
 
   // Guided next unrevealed word (step 1 -> 2 -> 3 -> 4)
   const nextTarget = unit.words.find((w) => !revealedIds.includes(w.id)) || null;
@@ -76,6 +78,8 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
     return () => {
       chantCancelRef.current = true;
       if (hintTimerRef.current !== null) clearTimeout(hintTimerRef.current);
+      beatTimersRef.current.forEach((t) => clearTimeout(t));
+      beatTimersRef.current = [];
       audioEngine.suspendBgm(false);
       audioEngine.stopSpeech();
     };
@@ -148,6 +152,8 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
 
   const playConcert = () => {
     chantCancelRef.current = false;
+    beatTimersRef.current.forEach((t) => clearTimeout(t));
+    beatTimersRef.current = [];
     setChantDone(false);
     setPipiMood('cheering');
     // Pause BGM completely during the chant so rhythm and pronunciation are crystal clear
@@ -155,8 +161,12 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
 
     const speakLine = (idx: number) => {
       if (chantCancelRef.current) return;
+      beatTimersRef.current.forEach((t) => clearTimeout(t));
+      beatTimersRef.current = [];
+
       if (idx >= unit.chant.length) {
         setChantLineIdx(-1);
+        setStressBeat(-1);
         setChantDone(true);
         audioEngine.suspendBgm(false);
         audioEngine.playFanfare();
@@ -164,13 +174,25 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
         return;
       }
       setChantLineIdx(idx);
-      audioEngine.playDrumBeat(idx % 2 === 0);
+
+      // Schedule 3 stressed-beat visual jumps + soft drum accents synced with each chant line!
+      const beatOffsets = [0, 560, 1120];
+      beatOffsets.forEach((ms, bIdx) => {
+        const tid = window.setTimeout(() => {
+          if (chantCancelRef.current) return;
+          setStressBeat(bIdx);
+          audioEngine.playDrumBeat(bIdx === 0 || bIdx === 2);
+        }, ms);
+        beatTimersRef.current.push(tid);
+      });
+
       spawnBurst(25 + idx * 17, 42);
       audioEngine.speak(unit.chant[idx], {
         rate: 0.9,
         pitch: 1.18,
         onEnd: () => {
           if (!chantCancelRef.current) {
+            setStressBeat(-1);
             setTimeout(() => speakLine(idx + 1), 260);
           }
         },
@@ -204,9 +226,29 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
           ))}
         </div>
 
-        {/* Center Concert Stage: Singing Bluebird + Pipi + 4 Dancing Pedestal Characters */}
-        <div className="relative z-10 flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-6">
-          <div className="flex items-end gap-6">
+        {/* Center Concert Stage: Stress-Synced Jumping Bluebird + Pipi + 4 Dancing Pedestal Characters */}
+        <div className="relative z-10 flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-5">
+          {/* Stressed Rhythm Beat Indicators (Strong - Weak - Strong) */}
+          <div className="flex items-center gap-3">
+            {[0, 1, 2].map((b) => (
+              <span
+                key={b}
+                className={`rounded-full border-2 border-white transition-all duration-150 ${
+                  b === 1 ? 'h-4 w-4' : 'h-6 w-6'
+                } ${
+                  stressBeat === b
+                    ? 'scale-135 bg-[#FFD54F] shadow-lg'
+                    : 'bg-white/60'
+                }`}
+              />
+            ))}
+          </div>
+
+          <div
+            className={`flex items-end gap-6 transition-transform duration-150 ${
+              stressBeat === 0 || stressBeat === 2 ? '-translate-y-5 scale-106' : ''
+            }`}
+          >
             <SingingBluebird singing={chantLineIdx >= 0} size={135} onClick={() => playConcert()} />
             <PipiMascot
               mood={chantLineIdx >= 0 ? 'cheering' : 'happy'}
@@ -218,6 +260,7 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
           <div className="flex items-end justify-center gap-6">
             {unit.words.map((w, idx) => {
               const dancing = chantLineIdx === idx;
+              const stressJump = dancing && (stressBeat === 0 || stressBeat === 2);
               return (
                 <button
                   key={w.id}
@@ -227,8 +270,8 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
                     spawnBurst(25 + idx * 17, 55);
                     audioEngine.speak(w.word);
                   }}
-                  className={`jelly-btn flex flex-col items-center transition-all duration-300 ${
-                    dancing ? '-translate-y-7 scale-120' : ''
+                  className={`jelly-btn flex flex-col items-center transition-all duration-150 ${
+                    stressJump ? '-translate-y-10 scale-125' : dancing ? '-translate-y-4 scale-110' : ''
                   }`}
                 >
                   <div

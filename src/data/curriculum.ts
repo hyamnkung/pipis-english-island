@@ -1,5 +1,5 @@
 export type StageId = 1 | 2 | 3 | 4;
-export type LevelType = 'immerse' | 'play' | 'speak' | 'apply' | 'volume';
+export type LevelType = 'immerse' | 'play' | 'rhythm' | 'rhyme' | 'speak' | 'apply' | 'volume';
 export type MagicMachineType = 'blender' | 'chest' | 'rocket' | 'windmill';
 export type PlayModeType = 'feed' | 'dress' | 'care' | 'give' | 'sort' | 'bubble';
 export type MapZone = 'meadow' | 'town' | 'forest' | 'cosmos';
@@ -899,10 +899,39 @@ export function unitHasVolumeGame(unitId: string): boolean {
   return VOLUME_ELIGIBLE_UNIT_IDS.has(unitId);
 }
 
-export function getUnitLevels(unit: Pick<CurriculumUnit, 'id'>): LevelType[] {
-  return unitHasVolumeGame(unit.id)
-    ? ['immerse', 'play', 'speak', 'volume', 'apply']
-    : ['immerse', 'play', 'speak', 'apply'];
+// Stage-Differentiated Core Main-Line Learning Path (True Progression L1 -> L4!)
+// - L1 (Sound & Rhythm): Immerse + Play + Syllable Rhythm (Zero mic pressure in main line!)
+// - L2 (Daily Actions):  Immerse + TPR Play (+Transfer) + Voluntary Speak & Rhythm
+// - L3 (Sentences & Rhymes): Immerse + Play (+Transfer) + Rhyme Awareness Match + Dialogue Comic
+// - L4 (Role Play & Output): Immerse + Play (+Transfer) + Rhyme Match + 2-Turn Social Role-Play Theater
+export function getUnitLevels(unit: Pick<CurriculumUnit, 'id' | 'stage'>): LevelType[] {
+  switch (unit.stage) {
+    case 1:
+      return ['immerse', 'play', 'rhythm'];
+    case 2:
+      return ['immerse', 'play', 'speak'];
+    case 3:
+      return ['immerse', 'play', 'rhyme', 'apply'];
+    case 4:
+    default:
+      return ['immerse', 'play', 'rhyme', 'apply'];
+  }
+}
+
+// Voluntary Optional Bonus Challenges (Never gate unit completion for shy/pre-speaking children!)
+export function getOptionalLevels(unit: Pick<CurriculumUnit, 'id' | 'stage'>): LevelType[] {
+  const bonuses: LevelType[] = [];
+  if (unit.stage === 1) {
+    bonuses.push('speak', 'apply');
+  } else if (unit.stage === 2) {
+    bonuses.push('apply');
+  } else {
+    bonuses.push('speak');
+  }
+  if (unitHasVolumeGame(unit.id)) {
+    bonuses.push('volume');
+  }
+  return bonuses;
 }
 
 export function getTotalCurriculumLevels(): number {

@@ -12,12 +12,14 @@ import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { HungryBear, BearState } from '../HungryBear';
 import { GoofyRobot, RobotMood } from '../GoofyRobot';
+import { SingingBluebird } from '../SingingBluebird';
 import { VocabVisual } from '../VocabVisual';
+import { LearningEventKind } from '../../store/useAppStore';
 
 interface PlayGameProps {
   unit: CurriculumUnit;
   wordMastery?: Record<string, number>;
-  onWordIdentified: (word: string, independent: boolean) => void;
+  onLogEvent: (word: string, kind: LearningEventKind) => void;
   onComplete: () => void;
 }
 
@@ -28,7 +30,27 @@ interface PlayRoundSpec {
   praise: string;
   mode: PlayModeType;
   isReview?: boolean;
+  isTransfer?: boolean; // Scene/character/visual transfer verification (Stages 2-4)!
 }
+
+// Alternate visual icons for Scene Transfer rounds (verifies child understands the spoken English, not a single sticker!)
+const TRANSFER_ALT_EMOJI: Record<string, string> = {
+  apple: '🍏',
+  hat: '🎩',
+  car: '🚙',
+  dog: '🐕',
+  fish: '🐟',
+  flower: '🌻',
+  tree: '🌳',
+  cake: '🧁',
+  book: '📚',
+  shoe: '👞',
+  shoes: '🥾🥾',
+  train: '🚆',
+  boat: '🚤',
+  plane: '🛩️',
+  bird: '🐦',
+};
 
 const BUBBLE_POSITIONS = [
   { left: '42%', top: '34%', delay: '0s' },
@@ -66,10 +88,10 @@ export function getSemanticPraise(mode: PlayModeType, word: string): string {
 export const PlayGame: React.FC<PlayGameProps> = ({
   unit,
   wordMastery,
-  onWordIdentified,
+  onLogEvent,
   onComplete,
 }) => {
-  // Build 4 core unit rounds + 1 semantically verified review round (shuffled per session to prevent spatial memorization)
+  // Build core unit rounds + verified review round + Scene Transfer round (for Stages 2-4!)
   const rounds = useMemo<PlayRoundSpec[]>(() => {
     const core: PlayRoundSpec[] = unit.words.map((target) => ({
       target,
@@ -95,6 +117,23 @@ export const PlayGame: React.FC<PlayGameProps> = ({
         isReview: true,
       });
     }
+
+    // Scene Transfer Verification (Stages 2-4): different host character + new visual style & alt icons!
+    if (unit.stage >= 2) {
+      const transferBase = unit.words[unit.unitNumber % unit.words.length];
+      const withAlt = (w: VocabItem): VocabItem =>
+        TRANSFER_ALT_EMOJI[w.id] ? { ...w, emoji: TRANSFER_ALT_EMOJI[w.id] } : w;
+      const transferTarget = withAlt(transferBase);
+      core.push({
+        target: transferTarget,
+        options: shuffleItems(unit.words.map(withAlt)),
+        prompt: `Find the ${transferTarget.word}!`,
+        praise: `Yay! ${transferTarget.word}! Good job!`,
+        mode: 'bubble',
+        isTransfer: true,
+      });
+    }
+
     return core;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit]);
@@ -187,7 +226,14 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       if (activeMode === 'dress') {
         setWornItems((prev) => (prev.some((w) => w.id === item.id) ? prev : [...prev, item]));
       }
-      onWordIdentified(item.word, independent);
+      onLogEvent(item.word, independent ? 'identified_independent' : 'identified_with_hint');
+      // Log direct competency evidence for TPR Directives and Cross-Scene Transfer!
+      if (activeMode !== 'bubble' || activeRound.isReview) {
+        onLogEvent(item.word, 'directive_completed');
+      }
+      if (activeRound.isTransfer) {
+        onLogEvent(item.word, 'transfer_passed');
+      }
       spawnBurst(burstX, burstY);
 
       if (activeMode === 'feed') audioEngine.playCrunch();
@@ -403,7 +449,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
                 : 'border-white/75 bg-white/45 opacity-65'
             }`}
           >
-            {i < roundIdx ? '⭐' : i === roundIdx ? (r.isReview ? '🔁' : '🎯') : ''}
+            {i < roundIdx ? '⭐' : i === roundIdx ? (r.isTransfer ? '🌍' : r.isReview ? '🔁' : '🎯') : ''}
           </div>
         ))}
       </div>
@@ -486,14 +532,22 @@ export const PlayGame: React.FC<PlayGameProps> = ({
           )}
         </div>
       ) : (
-        /* ==================== BUBBLE MODE ==================== */
+        /* ==================== BUBBLE MODE (AND SCENE TRANSFER MODE) ==================== */
         <div className="relative z-10 flex-1">
           <div className="absolute bottom-4 left-6 z-20 flex flex-col items-center">
-            <PipiMascot
-              mood={pipiMood}
-              size={145}
-              onClick={() => audioEngine.speak(activeRound.prompt)}
-            />
+            {activeRound.isTransfer ? (
+              <SingingBluebird
+                singing={pipiMood === 'talking' || pipiMood === 'cheering'}
+                size={138}
+                onClick={() => audioEngine.speak(activeRound.prompt)}
+              />
+            ) : (
+              <PipiMascot
+                mood={pipiMood}
+                size={145}
+                onClick={() => audioEngine.speak(activeRound.prompt)}
+              />
+            )}
             <button
               type="button"
               onClick={() => audioEngine.speak(activeRound.prompt)}
@@ -521,13 +575,17 @@ export const PlayGame: React.FC<PlayGameProps> = ({
                 <button
                   type="button"
                   onClick={() => handleChoose(item, parseInt(pos.left, 10), parseInt(pos.top, 10))}
-                  className={`jelly-btn relative flex h-40 w-40 items-center justify-center rounded-full border-6 border-white/90 bg-gradient-to-br from-white/90 via-[#E1F5FE]/75 to-[#FCE4EC]/75 shadow-2xl backdrop-blur-xs transition-all ${
-                    showGlowHint ? 'animate-wiggle-hint' : ''
-                  } ${isBounced ? 'scale-90 opacity-75' : ''} ${
-                    isSolved ? 'scale-125 opacity-0 duration-300' : ''
-                  }`}
+                  className={`jelly-btn relative flex h-40 w-40 items-center justify-center border-6 shadow-2xl transition-all ${
+                    activeRound.isTransfer
+                      ? 'rounded-[2rem] border-[#CE93D8] bg-[#FFFDF7]/95'
+                      : 'rounded-full border-white/90 bg-gradient-to-br from-white/90 via-[#E1F5FE]/75 to-[#FCE4EC]/75 backdrop-blur-xs'
+                  } ${showGlowHint ? 'animate-wiggle-hint' : ''} ${
+                    isBounced ? 'scale-90 opacity-75' : ''
+                  } ${isSolved ? 'scale-125 opacity-0 duration-300' : ''}`}
                 >
-                  <div className="pointer-events-none absolute top-4 left-6 h-7 w-11 -rotate-25 rounded-full bg-white/85" />
+                  {!activeRound.isTransfer && (
+                    <div className="pointer-events-none absolute top-4 left-6 h-7 w-11 -rotate-25 rounded-full bg-white/85" />
+                  )}
                   <VocabVisual item={item} className="text-6xl drop-shadow" />
                 </button>
 

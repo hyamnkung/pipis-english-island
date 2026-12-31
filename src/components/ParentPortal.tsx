@@ -78,33 +78,91 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
   }, []);
 
   const totalCurriculumLevels = getTotalCurriculumLevels();
-  const totalCompletedLevels = Object.values(state.completedLevels).reduce(
-    (sum, list) => sum + list.length,
-    0
-  );
+  const totalCompletedLevels = CURRICULUM_UNITS.reduce((sum, u) => {
+    const done = state.completedLevels[u.id] || [];
+    return sum + getUnitLevels(u).filter((l) => done.includes(l)).length;
+  }, 0);
   const masteredWords = Object.entries(state.wordMastery).sort((a, b) => b[1] - a[1]);
 
-  // True Last-7-Days Event-Based Evidence Summary!
+  // 6-Competency Observable Evidence Engine (All-time + Last-7-Days!)
+  const allEvents = state.learningEvents || [];
   const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const weekEvents = (state.learningEvents || []).filter((e) => e.ts >= sevenDaysAgo);
-  const weekIndependentWords = Array.from(
-    new Set(weekEvents.filter((e) => e.kind === 'identified_independent').map((e) => e.word))
-  );
-  const weekHintedWords = Array.from(
-    new Set(
-      weekEvents
-        .filter((e) => e.kind === 'identified_with_hint' && !weekIndependentWords.includes(e.word))
-        .map((e) => e.word)
-    )
+  const weekEvents = allEvents.filter((e) => e.ts >= sevenDaysAgo);
+
+  const uniqueWords = (kinds: string[], src = allEvents) =>
+    Array.from(new Set(src.filter((e) => kinds.includes(e.kind)).map((e) => e.word)));
+
+  const weekIndependentWords = uniqueWords(['identified_independent'], weekEvents);
+  const weekHintedWords = uniqueWords(['identified_with_hint'], weekEvents).filter(
+    (w) => !weekIndependentWords.includes(w)
   );
   const weekVoiceRecognized = weekEvents.filter((e) => e.kind === 'voice_recognized').length;
   const weekVoiceAttempts = weekEvents.filter((e) => e.kind === 'voice_attempt').length;
   const weekRhythmClaps = weekEvents.filter((e) => e.kind === 'rhythm_clap').length;
   const realAudioCount = state.recordings.filter((r) => r.hasAudio).length;
 
+  const competencyCards = [
+    {
+      icon: '🔊',
+      title: '声音与意义对应',
+      desc: '听到英文词能独立找出对应实物',
+      count: allEvents.filter((e) => e.kind === 'identified_independent').length,
+      examples: uniqueWords(['identified_independent']).slice(-5),
+      color: '#FF8A65',
+    },
+    {
+      icon: '🏃',
+      title: '简单指令理解 (TPR)',
+      desc: '听懂递物、穿衣、分类与组合指令',
+      count: allEvents.filter((e) => e.kind === 'directive_completed').length,
+      examples: uniqueWords(['directive_completed']).slice(-5),
+      color: '#4FC3F7',
+    },
+    {
+      icon: '🧩',
+      title: '高频语块理解',
+      desc: '理解 I like / I want / Here you are / Thank you',
+      count: allEvents.filter((e) => e.kind === 'chunk_understood').length,
+      examples: uniqueWords(['chunk_understood']).slice(-5),
+      color: '#81C784',
+    },
+    {
+      icon: '🥁',
+      title: '韵律与尾韵感知',
+      desc: '按英语音节拍手 & 听辨相同尾韵词',
+      count: allEvents.filter((e) => e.kind === 'rhythm_clap' || e.kind === 'rhyme_matched').length,
+      examples: uniqueWords(['rhyme_matched', 'rhythm_clap']).slice(-5),
+      color: '#FFB74D',
+    },
+    {
+      icon: '💬',
+      title: '轮流交流与主动表达',
+      desc: '听完小伙伴后轮到自己回应或尝试开口',
+      count: allEvents.filter(
+        (e) =>
+          e.kind === 'turn_taken' ||
+          e.kind === 'voice_attempt' ||
+          e.kind === 'voice_recognized' ||
+          e.kind === 'recording_saved'
+      ).length,
+      examples: uniqueWords(['voice_recognized', 'voice_attempt', 'turn_taken']).slice(-5),
+      color: '#F06292',
+    },
+    {
+      icon: '🌍',
+      title: '场景迁移能力',
+      desc: '更换角色、画风或图标后仍能听懂英语',
+      count: allEvents.filter((e) => e.kind === 'transfer_passed').length,
+      examples: uniqueWords(['transfer_passed']).slice(-5),
+      color: '#BA68C8',
+    },
+  ];
+
   const activeUnit =
-    CURRICULUM_UNITS.find((u) => (state.completedLevels[u.id]?.length || 0) < getUnitLevels(u).length) ||
-    CURRICULUM_UNITS[0];
+    CURRICULUM_UNITS.find((u) => {
+      const done = state.completedLevels[u.id] || [];
+      return getUnitLevels(u).filter((l) => done.includes(l)).length < getUnitLevels(u).length;
+    }) || CURRICULUM_UNITS[0];
 
   const stopRadio = () => {
     radioCancelRef.current = true;
@@ -311,6 +369,67 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
                 </div>
               </div>
 
+              {/* 6-Competency Language-Sense Observation Board */}
+              <div className="rounded-3xl bg-white p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 className="text-base font-black">🌟 6 大幼儿英语语感能力观察板</h3>
+                  <p className="mt-0.5 text-xs text-[#7A7267]">
+                    不以“刷完多少关”替代能力判断，以下每项指标均由真实学习事件直接统计
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {competencyCards.map((c) => {
+                    const levelLabel =
+                      c.count >= 6
+                        ? '已稳定展现 ✓'
+                        : c.count >= 1
+                        ? '萌芽体验中'
+                        : '尚未观察到';
+                    const pct = Math.min(100, Math.round((c.count / 10) * 100));
+                    return (
+                      <div
+                        key={c.title}
+                        className="flex flex-col justify-between rounded-2xl border border-[#EFEAE2] bg-[#FAF8F4] p-4"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-black text-[#3E3A35]">
+                              {c.icon} {c.title}
+                            </span>
+                            <span
+                              className="rounded-full px-2 py-0.5 text-[11px] font-black text-white"
+                              style={{ backgroundColor: c.count > 0 ? c.color : '#B0BEC5' }}
+                            >
+                              {levelLabel}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-[#7A7267]">{c.desc}</p>
+                        </div>
+
+                        <div className="mt-3">
+                          <div className="flex justify-between text-[11px] font-bold text-[#6E655B]">
+                            <span>观察到 {c.count} 次</span>
+                            <span>{pct}%</span>
+                          </div>
+                          <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-[#EAE4D9]">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{ width: `${pct}%`, backgroundColor: c.color }}
+                            />
+                          </div>
+                          {c.examples.length > 0 && (
+                            <div className="mt-2 truncate text-[11px] font-bold text-[#5C544B]">
+                              近期证据：{c.examples.join('、')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Truthful Last-7-Days Evidence Card */}
               <div className="rounded-3xl bg-white p-5 shadow-sm space-y-3">
                 <h3 className="text-base font-black">📊 近 7 天真实学习证据（按事件统计）</h3>
@@ -367,10 +486,10 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
                 <div className="mt-4 space-y-3">
                   {STAGES.map((st) => {
                     const unitsInStage = CURRICULUM_UNITS.filter((u) => u.stage === st.id);
-                    const done = unitsInStage.reduce(
-                      (acc, u) => acc + (state.completedLevels[u.id]?.length || 0),
-                      0
-                    );
+                    const done = unitsInStage.reduce((acc, u) => {
+                      const completed = state.completedLevels[u.id] || [];
+                      return acc + getUnitLevels(u).filter((l) => completed.includes(l)).length;
+                    }, 0);
                     const total = unitsInStage.reduce((acc, u) => acc + getUnitLevels(u).length, 0);
                     const pct = Math.round((done / total) * 100);
                     return (

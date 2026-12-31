@@ -51,9 +51,14 @@ export const HomeMap: React.FC<HomeMapProps> = ({
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
+  const countCoreDone = (unit: CurriculumUnit) => {
+    const done = completedLevels[unit.id] || [];
+    return getUnitLevels(unit).filter((lvl) => done.includes(lvl)).length;
+  };
+
   // Determine the next recommended unit & exact level to resume today's adventure
   const nextUnfinishedUnit =
-    CURRICULUM_UNITS.find((u) => (completedLevels[u.id]?.length || 0) < getUnitLevels(u).length) ||
+    CURRICULUM_UNITS.find((u) => countCoreDone(u) < getUnitLevels(u).length) ||
     CURRICULUM_UNITS[0];
 
   const resumeUnit =
@@ -75,7 +80,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
     if (demoUnlockAll) return true;
     if (unit.free) return true;
     const prev = CURRICULUM_UNITS.find((u) => u.unitNumber === unit.unitNumber - 1);
-    return prev ? (completedLevels[prev.id]?.length || 0) >= getUnitLevels(prev).length : false;
+    return prev ? countCoreDone(prev) >= getUnitLevels(prev).length : false;
   };
 
   const scrollToStage = (stageIdx: number) => {
@@ -199,7 +204,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
                 {/* Balanced Symmetrical 3x2 Island Grid filling full iPad landscape */}
                 <div className="grid grid-cols-3 gap-x-10 gap-y-10">
                   {stageUnits.map((unit, idx) => {
-                    const doneCount = completedLevels[unit.id]?.length || 0;
+                    const doneCount = countCoreDone(unit);
                     const unlocked = isUnitUnlocked(unit);
                     const isCurrent = unit.id === currentUnitId;
                     const offsetY = idx % 2 === 1 ? 'translate-y-2' : '-translate-y-2';

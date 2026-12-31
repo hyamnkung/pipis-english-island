@@ -26,7 +26,8 @@ function loadTsModule(relPath, deps = {}) {
 export function loadCurriculumRuntime() {
   const curriculum = loadTsModule('src/data/curriculum.ts');
   const volumeGames = loadTsModule('src/data/volumeGames.ts', { './curriculum': curriculum });
-  return { curriculum, volumeGames };
+  const rhymeData = loadTsModule('src/data/rhymeData.ts', { './curriculum': curriculum });
+  return { curriculum, volumeGames, rhymeData };
 }
 
 export function getSemanticPraise(mode, word) {
@@ -61,9 +62,11 @@ export const CORE_SYSTEM_PHRASES = [
   'Finish the island before this, or ask parents to unlock!',
   "Hooray! Let's sing!",
   'Thank you! Teddy feels all better!',
+  'Here you are!',
+  'Thank you!',
 ];
 
-export function collectUnitPhrases(unit, curriculum, volumeGames) {
+export function collectUnitPhrases(unit, curriculum, volumeGames, rhymeData) {
   const list = [
     unit.storyIntro,
     unit.comicQuestion,
@@ -90,6 +93,20 @@ export function collectUnitPhrases(unit, curriculum, volumeGames) {
     list.push(volCfg.softPrompt, volCfg.loudPrompt, volCfg.softPraise, volCfg.loudPraise);
   }
 
+  // Auditory Rhyme Awareness Game lines (Stages 3 & 4 core + available for all units)
+  if (rhymeData && unit.stage >= 3) {
+    for (const r of rhymeData.getUnitRhymeRounds(unit)) {
+      list.push(
+        `Listen! Which word rhymes with ${r.anchorWord}?`,
+        `Which word rhymes with ${r.anchorWord}?`,
+        `${r.anchorWord}!`,
+        `${r.matchWord}!`,
+        `${r.distractorWord}!`,
+        `Yay! ${r.anchorWord} and ${r.matchWord} rhyme!`
+      );
+    }
+  }
+
   for (const w of unit.words) {
     const playPrompt = unit.playPromptTemplate.replace('{word}', w.word);
     const applySentence = curriculum.getApplySentence(unit, w);
@@ -100,6 +117,7 @@ export function collectUnitPhrases(unit, curriculum, volumeGames) {
       w.word,
       `${w.word}!`,
       `Now find ${w.word}!`,
+      `Find the ${w.word}!`,
       w.phrase,
       playPrompt,
       praise,

@@ -6,9 +6,14 @@ export type LearningEventKind =
   | 'heard'
   | 'identified_independent'
   | 'identified_with_hint'
+  | 'directive_completed'
+  | 'chunk_understood'
+  | 'rhythm_clap'
+  | 'rhyme_matched'
+  | 'turn_taken'
+  | 'transfer_passed'
   | 'voice_attempt'
   | 'voice_recognized'
-  | 'rhythm_clap'
   | 'recording_saved';
 
 export interface LearningEvent {

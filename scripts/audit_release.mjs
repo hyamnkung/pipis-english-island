@@ -8,7 +8,7 @@ import {
   collectUnitPhrases,
 } from './curriculum_loader.mjs';
 
-const { curriculum, volumeGames } = loadCurriculumRuntime();
+const { curriculum, volumeGames, rhymeData } = loadCurriculumRuntime();
 const units = curriculum.CURRICULUM_UNITS;
 const audioDir = path.join(ROOT_DIR, 'public', 'audio');
 const manifest = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf-8'));
@@ -89,10 +89,26 @@ check('Volume Play restricted to 8 semantically valid units with verified prompt
   }
 });
 
-check('100% runtime audio coverage (0 missing prompts, reviews, errors, or radio segments)', () => {
+check('4-stage differentiated main-line progression (L1 zero-mic core, L3/L4 rhyme awareness)', () => {
+  const s1 = units.filter((u) => u.stage === 1);
+  const s3 = units.filter((u) => u.stage === 3);
+  const s4 = units.filter((u) => u.stage === 4);
+  for (const u of s1) {
+    const core = Array.from(curriculum.getUnitLevels(u));
+    assert.deepStrictEqual(core, ['immerse', 'play', 'rhythm']);
+    assert.ok(!core.includes('speak'), 'Stage 1 core must not force microphone');
+  }
+  for (const u of [...s3, ...s4]) {
+    const core = Array.from(curriculum.getUnitLevels(u));
+    assert.ok(core.includes('rhyme'), `Unit ${u.id} must include rhyme awareness game`);
+    assert.strictEqual(rhymeData.getUnitRhymeRounds(u).length, 3);
+  }
+});
+
+check('100% runtime audio coverage (0 missing prompts, reviews, rhymes, transfers, errors, or radio segments)', () => {
   const allRequired = new Set(CORE_SYSTEM_PHRASES);
   for (const u of units) {
-    for (const p of collectUnitPhrases(u, curriculum, volumeGames)) {
+    for (const p of collectUnitPhrases(u, curriculum, volumeGames, rhymeData)) {
       allRequired.add(p);
     }
   }

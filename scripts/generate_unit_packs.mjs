@@ -10,7 +10,7 @@ import {
 const audioDir = path.join(ROOT_DIR, 'public', 'audio');
 const manifestPath = path.join(audioDir, 'manifest.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-const { curriculum, volumeGames } = loadCurriculumRuntime();
+const { curriculum, volumeGames, rhymeData } = loadCurriculumRuntime();
 
 const norm = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const fileSizeKB = (fname) => {
@@ -44,7 +44,7 @@ const packs = [
 ];
 
 for (const u of curriculum.CURRICULUM_UNITS) {
-  const list = collectUnitPhrases(u, curriculum, volumeGames);
+  const list = collectUnitPhrases(u, curriculum, volumeGames, rhymeData);
   packs.push(buildPack(u.id, `#${u.unitNumber} ${u.title}`, u.titleZh, u.icon, list));
 }
 

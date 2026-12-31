@@ -14,6 +14,8 @@ import { SettingsModal } from './components/SettingsModal';
 import { SleepOverlay } from './components/SleepOverlay';
 import { ImmerseGame } from './components/games/ImmerseGame';
 import { PlayGame } from './components/games/PlayGame';
+import { RhythmGame } from './components/games/RhythmGame';
+import { RhymeGame } from './components/games/RhymeGame';
 import { SpeakGame } from './components/games/SpeakGame';
 import { VoiceVolumeGame } from './components/games/VoiceVolumeGame';
 import { ApplyGame } from './components/games/ApplyGame';
@@ -32,9 +34,11 @@ type ScreenState =
 const LEVEL_NAMES: Record<LevelType, string> = {
   immerse: 'Story & Song',
   play: 'Play & Find',
+  rhythm: 'Syllable Rhythm',
+  rhyme: 'Rhyme Match',
   speak: 'Magic Voice',
   volume: 'Volume Magic',
-  apply: 'My Comic',
+  apply: 'Role-Play Theater',
 };
 
 export function App() {
@@ -142,7 +146,8 @@ export function App() {
   };
 
   const handleFinishLevel = (unit: CurriculumUnit, level: LevelType) => {
-    const unlockedReward = level === 'apply';
+    const core = getUnitLevels(unit);
+    const unlockedReward = level === core[core.length - 1];
     completeLevel(unit.id, level, unlockedReward ? unit.reward.id : undefined);
     setScreen({ view: 'celebration', unit, level, unlockedReward });
   };
@@ -245,15 +250,22 @@ export function App() {
             <PlayGame
               unit={screen.unit}
               wordMastery={state.wordMastery}
-              onWordIdentified={(w, independent) =>
-                logLearningEvent(
-                  screen.unit.id,
-                  'play',
-                  w,
-                  independent ? 'identified_independent' : 'identified_with_hint'
-                )
-              }
+              onLogEvent={(w, kind) => logLearningEvent(screen.unit.id, 'play', w, kind)}
               onComplete={() => handleFinishLevel(screen.unit, 'play')}
+            />
+          )}
+          {screen.level === 'rhythm' && (
+            <RhythmGame
+              unit={screen.unit}
+              onLogEvent={(w, kind) => logLearningEvent(screen.unit.id, 'rhythm', w, kind)}
+              onComplete={() => handleFinishLevel(screen.unit, 'rhythm')}
+            />
+          )}
+          {screen.level === 'rhyme' && (
+            <RhymeGame
+              unit={screen.unit}
+              onLogEvent={(w, kind) => logLearningEvent(screen.unit.id, 'rhyme', w, kind)}
+              onComplete={() => handleFinishLevel(screen.unit, 'rhyme')}
             />
           )}
           {screen.level === 'speak' && (

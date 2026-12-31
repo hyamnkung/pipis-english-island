@@ -1,0 +1,1 @@
+import{r as o}from"./index-BP8AerN3.js";function f(t,s,e=6e3){const[u,r]=o.useState(!1);return o.useEffect(()=>{if(r(!1),!t)return;const i=window.setTimeout(()=>{r(!0)},e);return()=>clearTimeout(i)},[t,s,e]),u}export{f as u};

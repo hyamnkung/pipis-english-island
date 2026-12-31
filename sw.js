@@ -1,6 +1,6 @@
 // Pipi's English Island — Offline PWA Service Worker (iPad Safari + GitHub Pages ready)
 
-const SHELL_CACHE = 'pipi-app-shell-v8';
+const SHELL_CACHE = 'pipi-app-shell-v9';
 const AUDIO_CACHE = 'pipi-audio-packs-v1';
 const CACHE_PREFIX = 'pipi-';
 
@@ -9,6 +9,7 @@ const PRECACHE_URLS = [
   './index.html',
   './manifest.webmanifest',
   './icon.svg',
+  './shell-assets.json',
   './audio/manifest.json',
   './audio/unit-packs.json',
 ];
@@ -17,7 +18,21 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then(async (cache) => {
+        await cache.addAll(PRECACHE_URLS).catch(() => {});
+        // Also precache all React.lazy JS/CSS chunks listed in shell-assets.json for true 100% offline launch!
+        try {
+          const res = await fetch('./shell-assets.json');
+          if (res.ok) {
+            const chunks = await res.json();
+            if (Array.isArray(chunks) && chunks.length > 0) {
+              await cache.addAll(chunks).catch(() => {});
+            }
+          }
+        } catch {
+          // ignore if dev server or offline during install
+        }
+      })
       .then(() => self.skipWaiting())
       .catch(() => self.skipWaiting())
   );

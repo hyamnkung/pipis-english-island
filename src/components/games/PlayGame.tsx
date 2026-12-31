@@ -14,6 +14,8 @@ import { HungryBear, BearState } from '../HungryBear';
 import { GoofyRobot, RobotMood } from '../GoofyRobot';
 import { SingingBluebird } from '../SingingBluebird';
 import { VocabVisual } from '../VocabVisual';
+import { StoryStageCanvas } from '../StoryStageCanvas';
+import { getUnitStoryMission } from '../../data/storyMissions';
 import { LearningEventKind } from '../../store/useAppStore';
 
 interface PlayGameProps {
@@ -146,7 +148,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
   const [wrongAttempts, setWrongAttempts] = useState(0);
   const [bouncedId, setBouncedId] = useState<string | null>(null);
   const [celebratingItem, setCelebratingItem] = useState<VocabItem | null>(null);
-  const [wornItems, setWornItems] = useState<VocabItem[]>([]);
+  const [solvedItems, setSolvedItems] = useState<VocabItem[]>([]);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
 
   const [dragState, setDragState] = useState<{
@@ -161,11 +163,16 @@ export const PlayGame: React.FC<PlayGameProps> = ({
 
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
   const idleTimersRef = useRef<number[]>([]);
+  const mission = useMemo(() => getUnitStoryMission(unit), [unit]);
   const activeRound = rounds[roundIdx];
   const target = activeRound?.target;
   const options = activeRound?.options || [];
   const activeMode = activeRound?.mode || unit.playMode;
-  const isDragMode = activeMode !== 'bubble';
+  // Every single unit's core rounds use its dedicated StoryStageCanvas (zero generic bubble monotony!).
+  // Only Transfer Rounds & cross-unit Review Rounds use the distinct Singing Bluebird floating stage.
+  const useStoryStage =
+    !activeRound?.isTransfer &&
+    (!activeRound?.isReview || activeRound.mode !== 'bubble');
 
   const spawnBurst = (x: number, y: number) => {
     const id = Date.now() + Math.random();
@@ -223,8 +230,8 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       setIdleLevel(0);
       setCelebratingItem(item);
       setPipiMood('cheering');
-      if (activeMode === 'dress') {
-        setWornItems((prev) => (prev.some((w) => w.id === item.id) ? prev : [...prev, item]));
+      if (!activeRound.isTransfer && !activeRound.isReview) {
+        setSolvedItems((prev) => (prev.some((w) => w.id === item.id) ? prev : [...prev, item]));
       }
       onLogEvent(item.word, independent ? 'identified_independent' : 'identified_with_hint');
       // Log direct competency evidence for TPR Directives and Cross-Scene Transfer!
@@ -331,99 +338,9 @@ export const PlayGame: React.FC<PlayGameProps> = ({
     ? 'eager'
     : 'idle';
 
-  const renderDropReceiver = () => {
-    if (!activeRound || !target) return null;
-
-    if (activeMode === 'feed') {
-      return (
-        <HungryBear
-          state={bearState}
-          thoughtEmoji={target.emoji}
-          showThoughtHint={idleLevel >= 2}
-          onClick={() => audioEngine.speak(activeRound.prompt)}
-        />
-      );
-    }
-
-    if (activeMode === 'dress') {
-      return (
-        <div
-          className={`relative flex flex-col items-center rounded-[2.6rem] border-6 border-white bg-white/85 px-8 py-5 shadow-2xl transition-transform ${
-            dragState?.nearTarget ? 'scale-108 ring-6 ring-[#FFD54F]' : ''
-          }`}
-        >
-          {/* Worn clothes visibly appear on Pipi! */}
-          <div className="mb-1 flex min-h-10 items-center gap-2 text-3xl">
-            {wornItems.map((w) => (
-              <span key={w.id} className="animate-pop-in">
-                <VocabVisual item={w} className="text-3xl" />
-              </span>
-            ))}
-          </div>
-          <PipiMascot
-            mood={celebratingItem ? 'cheering' : dragState?.nearTarget ? 'waving' : pipiMood}
-            size={155}
-            holdingEmoji={celebratingItem?.emoji}
-            onClick={() => audioEngine.speak(activeRound.prompt)}
-          />
-        </div>
-      );
-    }
-
-    if (activeMode === 'care') {
-      return (
-        <div
-          className={`relative flex flex-col items-center rounded-[2.6rem] border-6 border-white bg-white/90 px-8 py-5 shadow-2xl transition-transform ${
-            dragState?.nearTarget ? 'scale-108 ring-6 ring-[#4FC3F7]' : ''
-          }`}
-        >
-          <div className="text-7xl drop-shadow">{celebratingItem ? '🧸💖' : '🧸'}</div>
-          <div className="mt-2 rounded-full bg-[#E8F6FD] px-4 py-1 text-sm font-black text-[#0277BD]">
-            {celebratingItem ? 'All Better! ✨' : 'Help Teddy 🩺'}
-          </div>
-        </div>
-      );
-    }
-
-    if (activeMode === 'give') {
-      return (
-        <div
-          className={`relative flex flex-col items-center rounded-[2.6rem] border-6 border-white bg-[#FFF8E1]/95 px-8 py-5 shadow-2xl transition-transform ${
-            dragState?.nearTarget ? 'scale-108 ring-6 ring-[#F06292]' : ''
-          }`}
-        >
-          <PipiMascot
-            mood={celebratingItem ? 'cheering' : dragState?.nearTarget ? 'waving' : pipiMood}
-            size={155}
-            holdingEmoji={celebratingItem?.emoji || '🎉'}
-            onClick={() => audioEngine.speak(activeRound.prompt)}
-          />
-        </div>
-      );
-    }
-
-    // 'sort' (Toy Box / Market Cart with Goofy Robot)
-    return (
-      <div className="flex flex-col items-center">
-        <GoofyRobot
-          mood={celebratingItem ? 'happy' : robotMood}
-          size={130}
-          onClick={() => audioEngine.speak(activeRound.prompt)}
-        />
-        <div
-          className={`-mt-2 flex h-32 w-44 flex-col items-center justify-center rounded-[2.2rem] border-6 border-white bg-[#FFF3E0]/95 shadow-2xl transition-transform ${
-            dragState?.nearTarget ? 'scale-112 ring-6 ring-[#FFD54F]' : ''
-          }`}
-        >
-          <span className="text-6xl">{unit.id === 'u19-market' ? '🛒' : '📦'}</span>
-          {celebratingItem && (
-            <span className="animate-bounce">
-              <VocabVisual item={celebratingItem} className="text-2xl" />
-            </span>
-          )}
-        </div>
-      </div>
-    );
+  const handleDirectBodyPartTap = (wordId: string) => {
+    const match = options.find((o) => o.id === wordId);
+    if (match) handleChoose(match, 32, 50);
   };
 
   if (!activeRound || !target) return null;
@@ -455,17 +372,30 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       </div>
 
       {/* Goofy Robot funny cameo overlay when child picks wrong item */}
-      {showSillyRobot && activeMode !== 'sort' && (
+      {showSillyRobot && mission.stageKind !== 'sort' && (
         <div className="pointer-events-none absolute right-6 bottom-6 z-30 animate-pop-in">
           <GoofyRobot mood="silly" size={118} />
         </div>
       )}
 
-      {/* ==================== DRAG MODES (FEED / DRESS / CARE / GIVE / SORT) ==================== */}
-      {isDragMode ? (
+      {/* ==================== STORY MISSION STAGE (ALL 24 UNITS — UNIFIED TAP OR DRAG!) ==================== */}
+      {useStoryStage ? (
         <div className="relative z-10 flex w-full max-w-5xl flex-1 items-center justify-around gap-6 self-center">
           <div ref={dropZoneRef} className="relative flex flex-col items-center">
-            {renderDropReceiver()}
+            <StoryStageCanvas
+              unit={unit}
+              mission={mission}
+              target={target}
+              solvedItems={solvedItems}
+              celebratingItem={celebratingItem}
+              nearDrop={Boolean(dragState?.nearTarget)}
+              idleLevel={idleLevel}
+              pipiMood={pipiMood}
+              bearState={bearState}
+              robotMood={robotMood}
+              onReplayPrompt={() => audioEngine.speak(activeRound.prompt)}
+              onDirectBodyPartTap={handleDirectBodyPartTap}
+            />
             <button
               type="button"
               onClick={() => audioEngine.speak(activeRound.prompt)}

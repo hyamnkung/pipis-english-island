@@ -27,7 +27,8 @@ export function loadCurriculumRuntime() {
   const curriculum = loadTsModule('src/data/curriculum.ts');
   const volumeGames = loadTsModule('src/data/volumeGames.ts', { './curriculum': curriculum });
   const rhymeData = loadTsModule('src/data/rhymeData.ts', { './curriculum': curriculum });
-  return { curriculum, volumeGames, rhymeData };
+  const storyMissions = loadTsModule('src/data/storyMissions.ts', { './curriculum': curriculum });
+  return { curriculum, volumeGames, rhymeData, storyMissions };
 }
 
 export function getSemanticPraise(mode, word) {

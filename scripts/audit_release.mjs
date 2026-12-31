@@ -8,7 +8,7 @@ import {
   collectUnitPhrases,
 } from './curriculum_loader.mjs';
 
-const { curriculum, volumeGames, rhymeData } = loadCurriculumRuntime();
+const { curriculum, volumeGames, rhymeData, storyMissions } = loadCurriculumRuntime();
 const units = curriculum.CURRICULUM_UNITS;
 const audioDir = path.join(ROOT_DIR, 'public', 'audio');
 const manifest = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf-8'));
@@ -139,6 +139,26 @@ check('Service Worker strictly scopes cache deletion to pipi-* prefix', () => {
   const sw = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf-8');
   assert.match(sw, /startsWith\(CACHE_PREFIX\)/);
   assert.match(sw, /CACHE_PREFIX\s*=\s*'pipi-'/);
+});
+
+check('All 24 units have dedicated Story Mission stages (zero generic sky-bubble monotony)', () => {
+  const kinds = new Set();
+  for (const u of units) {
+    const m = storyMissions.getUnitStoryMission(u);
+    assert.ok(m && m.stageKind && m.missionBadge, `Unit ${u.id} missing StoryMission`);
+    kinds.add(m.stageKind);
+  }
+  // Must span at least 10 distinct meaningful stage kinds across the 24 units
+  assert.ok(kinds.size >= 10, `Expected >=10 distinct story stage kinds, got ${kinds.size}`);
+  // Check the 8 flagship story units from product review
+  assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u1-hello' }).stageKind, 'greet');
+  assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u2-colors' }).stageKind, 'paint');
+  assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u3-fruits' }).stageKind, 'feed');
+  assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u8-clothes' }).stageKind, 'dress');
+  assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u9-family' }).stageKind, 'album');
+  assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u11-weather' }).stageKind, 'weather');
+  assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u16-feelings' }).stageKind, 'feelings');
+  assert.strictEqual(storyMissions.getUnitStoryMission({ id: 'u14-vehicles' }).habitatTheme, 'vehicles');
 });
 
 check('Honest microphone & recording invariants preserved in source', () => {

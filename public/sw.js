@@ -1,6 +1,6 @@
 // Pipi's English Island — Offline PWA Service Worker (iPad Safari + GitHub Pages ready)
 
-const SHELL_CACHE = 'pipi-app-shell-v7';
+const SHELL_CACHE = 'pipi-app-shell-v8';
 const AUDIO_CACHE = 'pipi-audio-packs-v1';
 const CACHE_PREFIX = 'pipi-';
 

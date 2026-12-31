@@ -35,7 +35,10 @@ export const UnitPathView: React.FC<UnitPathViewProps> = ({
     LEVEL_META.find((l) => !completedLevels.includes(l.type))?.type || 'immerse';
 
   return (
-    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden px-8 py-6">
+    <div
+      className="relative flex h-full w-full flex-col justify-between overflow-hidden px-8 pb-6"
+      style={{ paddingTop: 'max(30px, calc(env(safe-area-inset-top) + 12px))' }}
+    >
       <SceneBackdrop zone={unit.zone} />
 
       {/* Top Bar */}

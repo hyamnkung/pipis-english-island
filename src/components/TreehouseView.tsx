@@ -62,7 +62,10 @@ export const TreehouseView: React.FC<TreehouseViewProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#E6F2F8] via-[#F1F8E9] to-[#C5E1A5] px-6 py-4">
+    <div
+      className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#E6F2F8] via-[#F1F8E9] to-[#C5E1A5] px-6 pb-5"
+      style={{ paddingTop: 'max(28px, calc(env(safe-area-inset-top) + 10px))' }}
+    >
       {/* Top Bar */}
       <div className="z-20 flex items-center justify-between">
         <button

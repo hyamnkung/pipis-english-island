@@ -147,7 +147,7 @@ export function App() {
   };
 
   return (
-    <div className="storybook-paper relative h-screen w-screen overflow-hidden">
+    <div className="storybook-paper relative h-[100dvh] w-[100vw] overflow-hidden">
       {/* Startup User Profile Selector (First-time create OR Choose learner to continue!) */}
       {(screen.view === 'splash' || !activeProfile) && (
         <ProfileSelector
@@ -191,7 +191,10 @@ export function App() {
       {/* Active Game Wrapper with Safe Double-Tap Back Button */}
       {screen.view === 'game' && (
         <div className="relative h-full w-full">
-          <div className="absolute top-4 left-5 z-30 flex items-center gap-2">
+          <div
+            className="absolute left-6 z-30 flex items-center gap-2"
+            style={{ top: 'max(28px, calc(env(safe-area-inset-top) + 10px))' }}
+          >
             <button
               type="button"
               onClick={() => handleSafeExitGame(screen.unit)}

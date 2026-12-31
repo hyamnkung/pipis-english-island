@@ -135,8 +135,11 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({
 
   return (
     <div className="flex h-full w-full flex-col bg-[#F7F5F0] text-[#3E3A35]">
-      {/* Header */}
-      <header className="flex items-center justify-between border-b border-[#E7E2D8] bg-white px-6 py-3.5 shadow-sm">
+      {/* Header (Respects iPad Status Bar Safe Area) */}
+      <header
+        className="flex items-center justify-between border-b border-[#E7E2D8] bg-white px-6 pb-3.5 shadow-sm"
+        style={{ paddingTop: 'max(26px, calc(env(safe-area-inset-top) + 10px))' }}
+      >
         <div className="flex items-center gap-3">
           <button
             type="button"

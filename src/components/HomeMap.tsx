@@ -60,14 +60,17 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   const scrollToStage = (stageIdx: number) => {
     audioEngine.playClick();
     if (!scrollRef.current) return;
-    const targetX = stageIdx * 920;
+    const targetX = stageIdx * scrollRef.current.clientWidth;
     scrollRef.current.scrollTo({ left: targetX, behavior: 'smooth' });
   };
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#E6F2F8]">
-      {/* Top Floating HUD (Edge-safe for iPad) */}
-      <div className="pointer-events-none absolute top-4 right-5 left-5 z-30 flex items-center justify-between">
+      {/* Top Floating HUD (Respects iPad Status Bar & Safe Area!) */}
+      <div
+        className="pointer-events-none absolute right-6 left-6 z-30 flex items-center justify-between"
+        style={{ top: 'max(30px, calc(env(safe-area-inset-top) + 10px))' }}
+      >
         {/* Top-Left: Active Learner Switcher + Parental Gate */}
         <div className="pointer-events-auto flex items-center gap-2.5">
           <button
@@ -145,98 +148,103 @@ export const HomeMap: React.FC<HomeMapProps> = ({
           return (
             <section
               key={stage.id}
-              className="relative flex h-full min-w-[940px] flex-shrink-0 snap-start flex-col justify-center overflow-hidden px-12 pt-16 pb-20"
+              className="relative flex h-full w-full min-w-full flex-shrink-0 snap-center flex-col justify-center overflow-hidden px-12 pt-24 pb-24"
             >
               <SceneBackdrop zone={stage.zone} />
 
-              {/* Stage Banner */}
-              <div className="relative z-10 mb-9 flex items-center gap-3">
-                <span
-                  className="rounded-full border-4 border-white px-5 py-1.5 text-lg font-black text-white shadow-lg"
-                  style={{ backgroundColor: stage.color }}
-                >
-                  {stage.name}
-                </span>
-              </div>
+              <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col">
+                {/* Stage Banner */}
+                <div className="mb-8 flex items-center justify-center sm:justify-start">
+                  <span
+                    className="rounded-full border-4 border-white px-6 py-1.5 text-lg font-black text-white shadow-lg"
+                    style={{ backgroundColor: stage.color }}
+                  >
+                    {stage.name}
+                  </span>
+                </div>
 
-              {/* Winding Island Path (2 rows of 3 alternating nodes) */}
-              <div className="relative z-10 grid grid-cols-3 gap-x-10 gap-y-8">
-                {stageUnits.map((unit, idx) => {
-                  const doneCount = completedLevels[unit.id]?.length || 0;
-                  const unlocked = isUnitUnlocked(unit);
-                  const isCurrent = unit.id === currentUnitId;
-                  const offsetY = idx % 2 === 1 ? 'translate-y-5' : '-translate-y-2';
+                {/* Balanced Symmetrical 3x2 Island Grid filling full iPad landscape */}
+                <div className="grid grid-cols-3 gap-x-10 gap-y-10">
+                  {stageUnits.map((unit, idx) => {
+                    const doneCount = completedLevels[unit.id]?.length || 0;
+                    const unlocked = isUnitUnlocked(unit);
+                    const isCurrent = unit.id === currentUnitId;
+                    const offsetY = idx % 2 === 1 ? 'translate-y-2' : '-translate-y-2';
 
-                  return (
-                    <div key={unit.id} className={`relative flex flex-col items-center ${offsetY}`}>
-                      {/* Pipi stands next to the active recommended unit */}
-                      {isCurrent && (
-                        <div className="pointer-events-none absolute -top-9 -left-10 z-20">
-                          <PipiMascot mood="happy" size={78} />
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audioEngine.unlock();
-                          if (!unlocked) {
-                            audioEngine.playGentleBoing();
-                            audioEngine.speak('Finish the island before this, or ask parents to unlock!');
-                            return;
-                          }
-                          audioEngine.playPop();
-                          onSelectUnit(unit);
-                        }}
-                        className={`jelly-btn relative flex h-32 w-48 flex-col items-center justify-center rounded-[2.2rem] border-6 shadow-xl transition-all ${
-                          unlocked
-                            ? isCurrent
-                              ? 'border-[#FFD54F] bg-white animate-breathe ring-6 ring-[#FFD54F]/40'
-                              : 'border-white bg-white/95'
-                            : 'border-white/60 bg-white/55 opacity-75'
-                        }`}
-                      >
-                        {/* Unit Number Pill */}
-                        <span
-                          className="absolute -top-3.5 left-4 rounded-full border-2 border-white px-2.5 py-0.5 text-xs font-black text-white shadow"
-                          style={{ backgroundColor: unlocked ? unit.themeColor : '#9E9E9E' }}
-                        >
-                          #{unit.unitNumber}
-                        </span>
-
-                        {!unlocked ? (
-                          <Lock className="h-10 w-10 text-[#9E9E9E]" />
-                        ) : (
-                          <span className="text-5xl drop-shadow-sm">{unit.icon}</span>
+                    return (
+                      <div key={unit.id} className={`relative flex flex-col items-center ${offsetY}`}>
+                        {/* Pipi stands next to the active recommended unit */}
+                        {isCurrent && (
+                          <div className="pointer-events-none absolute -top-9 left-2 z-20">
+                            <PipiMascot mood="happy" size={78} />
+                          </div>
                         )}
 
-                        <span className="mt-1.5 text-base font-black text-[#3E3A35]">
-                          {unit.title}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.unlock();
+                            if (!unlocked) {
+                              audioEngine.playGentleBoing();
+                              audioEngine.speak('Finish the island before this, or ask parents to unlock!');
+                              return;
+                            }
+                            audioEngine.playPop();
+                            onSelectUnit(unit);
+                          }}
+                          className={`jelly-btn relative flex h-36 w-full max-w-[260px] flex-col items-center justify-center rounded-[2.2rem] border-6 shadow-xl transition-all ${
+                            unlocked
+                              ? isCurrent
+                                ? 'border-[#FFD54F] bg-white animate-breathe ring-6 ring-[#FFD54F]/40'
+                                : 'border-white bg-white/95'
+                              : 'border-white/60 bg-white/55 opacity-75'
+                          }`}
+                        >
+                          {/* Unit Number Pill */}
+                          <span
+                            className="absolute -top-3.5 left-4 rounded-full border-2 border-white px-2.5 py-0.5 text-xs font-black text-white shadow"
+                            style={{ backgroundColor: unlocked ? unit.themeColor : '#9E9E9E' }}
+                          >
+                            #{unit.unitNumber}
+                          </span>
 
-                        {/* 5-dot micro-loop progress */}
-                        <div className="mt-1.5 flex items-center gap-1.5">
-                          {[0, 1, 2, 3, 4].map((dot) => (
-                            <span
-                              key={dot}
-                              className={`h-2.5 w-2.5 rounded-full ${
-                                dot < doneCount ? 'bg-[#FFD54F]' : 'bg-[#E0D8CC]'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </button>
-                    </div>
-                  );
-                })}
+                          {!unlocked ? (
+                            <Lock className="h-10 w-10 text-[#9E9E9E]" />
+                          ) : (
+                            <span className="text-5xl drop-shadow-sm">{unit.icon}</span>
+                          )}
+
+                          <span className="mt-1.5 text-base font-black text-[#3E3A35]">
+                            {unit.title}
+                          </span>
+
+                          {/* 5-dot micro-loop progress */}
+                          <div className="mt-1.5 flex items-center gap-1.5">
+                            {[0, 1, 2, 3, 4].map((dot) => (
+                              <span
+                                key={dot}
+                                className={`h-2.5 w-2.5 rounded-full ${
+                                  dot < doneCount ? 'bg-[#FFD54F]' : 'bg-[#E0D8CC]'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </section>
           );
         })}
       </div>
 
-      {/* Bottom Floating Navigation Dock (Safe from iPad Home Indicator >= 24px) */}
-      <div className="pointer-events-none absolute right-6 bottom-6 left-6 z-30 flex items-end justify-between">
+      {/* Bottom Floating Navigation Dock (Respects iPad Home Indicator Safe Area) */}
+      <div
+        className="pointer-events-none absolute right-6 left-6 z-30 flex items-end justify-between"
+        style={{ bottom: 'max(24px, calc(env(safe-area-inset-bottom) + 10px))' }}
+      >
         {/* Bottom-Left: My Treehouse */}
         <button
           type="button"

@@ -55,7 +55,10 @@ export const SongBoxView: React.FC<SongBoxViewProps> = ({ onBack }) => {
   };
 
   return (
-    <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#FFF3E0] via-[#FAF6EE] to-[#FCE4EC] px-6 py-4">
+    <div
+      className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#FFF3E0] via-[#FAF6EE] to-[#FCE4EC] px-6 pb-5"
+      style={{ paddingTop: 'max(28px, calc(env(safe-area-inset-top) + 10px))' }}
+    >
       {/* Top Bar */}
       <div className="flex items-center justify-between">
         <button

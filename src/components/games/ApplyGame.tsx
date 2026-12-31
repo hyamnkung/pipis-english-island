@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mic, Square, Play, Check, Volume2, ArrowRight } from 'lucide-react';
+import { Play, Check, Volume2, ArrowRight } from 'lucide-react';
 import { CurriculumUnit, VocabItem, getApplySentence } from '../../data/curriculum';
 import { audioEngine } from '../../engine/audioEngine';
 import { VoiceRecorder } from '../../engine/speechEngine';
@@ -7,6 +7,7 @@ import { PipiMascot } from '../PipiMascot';
 import { HungryBear } from '../HungryBear';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
+import { MicControl, MicPhase } from '../MicControl';
 
 interface ApplyGameProps {
   unit: CurriculumUnit;
@@ -40,11 +41,13 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
     { uid: 'init-0', item: unit.words[0], x: 50, y: 54 },
   ]);
   const [draggingUid, setDraggingUid] = useState<string | null>(null);
-  const [isRecording, setIsRecording] = useState(false);
+  const [micPhase, setMicPhase] = useState<MicPhase>('waiting');
+  const [volume, setVolume] = useState(0);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [hasRecorded, setHasRecorded] = useState(false);
   const [activeComicPanel, setActiveComicPanel] = useState<0 | 1 | 2>(0);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
+  const isRecording = micPhase === 'listening';
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const recorderRef = useRef<VoiceRecorder | null>(null);
@@ -67,8 +70,12 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
       audioEngine.speak(`Make your postcard! Tap items and record your voice: ${dubbingSentence}`);
     } else {
       setActiveComicPanel(1);
+      setMicPhase('waiting');
       audioEngine.speak(panel1Question, {
-        onEnd: () => setActiveComicPanel(2),
+        onEnd: () => {
+          setActiveComicPanel(2);
+          setMicPhase('ready');
+        },
       });
     }
     return () => {
@@ -122,15 +129,20 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
   const handleStartRecord = async () => {
     audioEngine.unlock();
     audioEngine.stopSpeech();
-    audioEngine.playClick();
+    setMicPhase('starting');
     setActiveComicPanel(2);
     const rec = new VoiceRecorder();
     recorderRef.current = rec;
-    const ok = await rec.start();
-    setIsRecording(true);
-    if (!ok) {
+    const ok = await rec.start((lvl) => setVolume(lvl));
+    if (ok) {
+      setMicPhase('listening');
+      audioEngine.playMicReadyDing();
+    } else {
+      setMicPhase('listening');
+      audioEngine.playMicReadyDing();
       setTimeout(() => {
-        setIsRecording(false);
+        setMicPhase('ready');
+        setVolume(0);
         setHasRecorded(true);
         audioEngine.playMagicSparkle();
         spawnBurst(68, 48);
@@ -149,8 +161,10 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
 
   const handleStopRecord = async () => {
     if (!recorderRef.current) return;
+    audioEngine.playMicStopChime();
     const dataUrl = await recorderRef.current.stop();
-    setIsRecording(false);
+    setMicPhase('ready');
+    setVolume(0);
     setRecordedUrl(dataUrl);
     setHasRecorded(true);
     audioEngine.playMagicSparkle();
@@ -265,36 +279,25 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
           </div>
         </div>
 
-        {/* Bottom Clear Step-by-Step Controls */}
-        <div className="relative z-10 flex items-center justify-center gap-5 pb-3">
-          {!isRecording ? (
-            <button
-              type="button"
-              onClick={handleStartRecord}
-              className={`jelly-btn flex h-18 items-center gap-3 rounded-full border-6 border-white px-8 text-xl font-black text-white shadow-2xl ${
-                hasRecorded ? 'bg-[#F06292]' : 'bg-[#F06292] animate-breathe'
-              }`}
-            >
-              <Mic className="h-7 w-7" />
-              <span>{hasRecorded ? 'Record Again' : 'Tap to Reply'}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleStopRecord}
-              className="jelly-btn flex h-18 items-center gap-3 rounded-full border-6 border-white bg-[#EF5350] px-8 text-xl font-black text-white shadow-2xl animate-pulse"
-            >
-              <Square className="h-6 w-6 fill-current" />
-              <span>Done!</span>
-            </button>
-          )}
+        {/* Bottom Clear Step-by-Step Controls with Unified MicControl */}
+        <div className="relative z-10 flex items-end justify-center gap-5 pb-2">
+          <MicControl
+            phase={isPlayingComic ? 'waiting' : micPhase}
+            volume={volume}
+            stopMode
+            accentColor="#F06292"
+            readyLabel={hasRecorded ? 'Record Again' : 'Tap to Record Reply'}
+            listeningLabel={`RECORDING! Say “${dubbingSentence}”`}
+            disabled={isPlayingComic}
+            onPress={() => (isRecording ? handleStopRecord() : handleStartRecord())}
+          />
 
-          {hasRecorded && !isRecording && (
+          {hasRecorded && !isRecording && !isPlayingComic && (
             <>
               <button
                 type="button"
                 onClick={() => playFullComic(recordedUrl)}
-                className="jelly-btn flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#4FC3F7] px-7 text-xl font-black text-white shadow-2xl"
+                className="jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#4FC3F7] px-6 text-xl font-black text-white shadow-2xl"
               >
                 <Play className="h-7 w-7 fill-current" />
                 <span>Play Cartoon</span>
@@ -306,7 +309,7 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
                   audioEngine.playFanfare();
                   onComplete();
                 }}
-                className="jelly-btn flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#66BB6A] px-8 text-xl font-black text-white shadow-2xl animate-breathe"
+                className="jelly-btn mb-1 flex h-18 items-center gap-2 rounded-full border-6 border-white bg-[#66BB6A] px-7 text-xl font-black text-white shadow-2xl animate-breathe"
               >
                 <Check className="h-8 w-8 stroke-[3.5]" />
                 <span>Finish!</span>

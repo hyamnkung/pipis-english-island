@@ -2,6 +2,7 @@
 
 export interface SpeechListenOptions {
   targetWords: string[];
+  onMicReady?: () => void; // Fires the exact moment the microphone is open and listening!
   onVolume?: (level: number) => void; // 0..1 normalized volume
   onResult: (matched: boolean, transcript: string, heardVoice: boolean) => void;
   timeoutMs?: number;
@@ -84,6 +85,10 @@ export class ChildSpeechSession {
         // Mic permission denied or unavailable; fallback timer will still work smoothly
       }
     }
+
+    if (this.finished) return;
+    // Notify UI that the microphone is now LIVE and user can speak!
+    options.onMicReady?.();
 
     // 2. Start Web Speech API if available
     const Ctor = getSpeechRecognitionCtor();
@@ -174,19 +179,50 @@ export class ChildSpeechSession {
   }
 }
 
-// Simple Voice Recorder for "Baby Voice Gallery / 宝贝原声馆"
+// Simple Voice Recorder for "Baby Voice Gallery / 宝贝原声馆" with live volume waveform!
 export class VoiceRecorder {
   private mediaRecorder: MediaRecorder | null = null;
   private stream: MediaStream | null = null;
+  private audioCtx: AudioContext | null = null;
+  private rafId: number | null = null;
   private chunks: Blob[] = [];
+  private active = false;
 
-  public async start(): Promise<boolean> {
+  public async start(onVolume?: (level: number) => void): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       return false;
     }
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       this.chunks = [];
+      this.active = true;
+
+      if (onVolume) {
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          this.audioCtx = new AudioCtx();
+          const source = this.audioCtx.createMediaStreamSource(this.stream);
+          const analyser = this.audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            if (!this.active) return;
+            analyser.getByteFrequencyData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) sum += data[i];
+            const lvl = Math.min(1, (sum / data.length / 100) * 2.0);
+            onVolume(lvl);
+            this.rafId = requestAnimationFrame(tick);
+          };
+          tick();
+        } catch {
+          // ignore meter errors
+        }
+      }
+
       this.mediaRecorder = new MediaRecorder(this.stream);
       this.mediaRecorder.ondataavailable = (e) => {
         if (e.data.size > 0) this.chunks.push(e.data);
@@ -194,11 +230,13 @@ export class VoiceRecorder {
       this.mediaRecorder.start();
       return true;
     } catch {
+      this.cleanup();
       return false;
     }
   }
 
   public stop(): Promise<string | null> {
+    this.active = false;
     return new Promise((resolve) => {
       if (!this.mediaRecorder || this.mediaRecorder.state === 'inactive') {
         this.cleanup();
@@ -219,6 +257,15 @@ export class VoiceRecorder {
   }
 
   private cleanup() {
+    this.active = false;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.audioCtx) {
+      this.audioCtx.close().catch(() => {});
+      this.audioCtx = null;
+    }
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;

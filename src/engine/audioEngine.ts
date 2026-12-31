@@ -784,6 +784,17 @@ class AudioEngine {
     this.playTone(260, 0.12, 'square', 0.14, 0.1, 520);
   }
 
+  // Crisp, unmistakable "DING!" cue the exact moment the microphone is live and ready for speech
+  public playMicReadyDing() {
+    this.playTone(880, 0.12, 'sine', 0.34, 0);
+    this.playTone(1318.5, 0.22, 'sine', 0.36, 0.09);
+  }
+
+  public playMicStopChime() {
+    this.playTone(987.77, 0.1, 'sine', 0.26, 0);
+    this.playTone(659.25, 0.16, 'sine', 0.26, 0.08);
+  }
+
   private stopVoiceAudio() {
     if (this.voiceAudio) {
       this.voiceAudio.onended = null;

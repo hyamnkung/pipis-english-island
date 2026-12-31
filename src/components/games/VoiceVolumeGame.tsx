@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Mic, Volume2 } from 'lucide-react';
+import { Volume2 } from 'lucide-react';
 import { CurriculumUnit } from '../../data/curriculum';
 import { getVolumeGameConfig } from '../../data/volumeGames';
 import { audioEngine } from '../../engine/audioEngine';
 import { PipiMascot } from '../PipiMascot';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
+import { MicControl, MicPhase } from '../MicControl';
 
 interface VoiceVolumeGameProps {
   unit: CurriculumUnit;
@@ -25,13 +26,14 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
 }) => {
   const cfg = useMemo(() => getVolumeGameConfig(unit), [unit]);
   const [round, setRound] = useState<'quiet' | 'loud'>('quiet');
-  const [listening, setListening] = useState(false);
+  const [micPhase, setMicPhase] = useState<MicPhase>('waiting');
   const [micDenied, setMicDenied] = useState(false);
   const [volume, setVolume] = useState(0);
   const [progress, setProgress] = useState(0);
   const [tooLoudWarn, setTooLoudWarn] = useState(false);
   const [solved, setSolved] = useState(false);
   const [bursts, setBursts] = useState<BurstEvent[]>([]);
+  const listening = micPhase === 'listening';
 
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -59,7 +61,7 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
-    setListening(false);
+    setMicPhase('ready');
     setVolume(0);
     setTooLoudWarn(false);
   };
@@ -69,7 +71,10 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
     setProgress(0);
     progressRef.current = 0;
     setTooLoudWarn(false);
-    audioEngine.speak(activePrompt);
+    setMicPhase('waiting');
+    audioEngine.speak(activePrompt, {
+      onEnd: () => setMicPhase('ready'),
+    });
     return () => {
       stopMic();
       audioEngine.stopSpeech();
@@ -113,7 +118,7 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
   };
 
   const handleMicAction = async () => {
-    if (solved) return;
+    if (solved || micPhase === 'starting') return;
     if (micDenied || listening) {
       handleFallbackTap();
       return;
@@ -121,10 +126,11 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
 
     audioEngine.unlock();
     audioEngine.stopSpeech();
-    audioEngine.playClick();
+    setMicPhase('starting');
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setMicDenied(true);
+      setMicPhase('ready');
       handleFallbackTap();
       return;
     }
@@ -142,7 +148,8 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       analyser.fftSize = 256;
       src.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
-      setListening(true);
+      setMicPhase('listening');
+      audioEngine.playMicReadyDing();
 
       const tick = () => {
         analyser.getByteFrequencyData(data);
@@ -417,40 +424,29 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
         </div>
       </div>
 
-      {/* Bottom: ONE Clear Primary Action Button */}
-      <div className="relative z-10 flex flex-col items-center gap-2 pb-2">
-        <div className="relative flex items-center justify-center">
-          {listening && (
-            <div className="pointer-events-none absolute h-28 w-28 rounded-full bg-[#4FC3F7]/45 animate-ripple" />
-          )}
-          <button
-            type="button"
-            onClick={handleMicAction}
-            disabled={solved}
-            className={`jelly-btn relative z-10 flex h-20 items-center gap-3 rounded-full border-6 border-white px-9 text-xl font-black text-white shadow-2xl ${
-              listening
-                ? 'bg-[#4FC3F7] scale-105'
-                : round === 'quiet'
-                ? 'bg-[#7986CB] animate-breathe'
-                : 'bg-[#FF7043] animate-breathe'
-            }`}
-          >
-            <Mic className="h-8 w-8" />
-            <span>
-              {micDenied
-                ? round === 'quiet'
-                  ? `Tap Softly “${activeWord.word}”`
-                  : `Tap Loudly “${activeWord.word}!”`
-                : listening
-                ? round === 'quiet'
-                  ? `Whisper “${activeWord.word}”...`
-                  : `Shout “${activeWord.word}!”`
-                : round === 'quiet'
-                ? `Tap & Whisper “${activeWord.word}”`
-                : `Tap & Shout “${activeWord.word}!”`}
-            </span>
-          </button>
-        </div>
+      {/* Bottom: Unified Crystal-Clear Microphone Control */}
+      <div className="relative z-10 pb-1">
+        <MicControl
+          phase={micPhase}
+          volume={volume}
+          accentColor={round === 'quiet' ? '#7986CB' : '#FF7043'}
+          readyLabel={
+            micDenied
+              ? round === 'quiet'
+                ? `Tap Softly “${activeWord.word}”`
+                : `Tap Loudly “${activeWord.word}!”`
+              : round === 'quiet'
+              ? `Tap & Whisper “${activeWord.word}”`
+              : `Tap & Shout “${activeWord.word}!”`
+          }
+          listeningLabel={
+            round === 'quiet'
+              ? `MIC ON! Whisper “${activeWord.word}”`
+              : `MIC ON! Shout “${activeWord.word}!”`
+          }
+          disabled={solved}
+          onPress={handleMicAction}
+        />
       </div>
     </div>
   );

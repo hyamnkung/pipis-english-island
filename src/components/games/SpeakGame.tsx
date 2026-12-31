@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mic, Volume2, Sparkles } from 'lucide-react';
+import { Volume2, Sparkles } from 'lucide-react';
 import { CurriculumUnit, getApplySentence } from '../../data/curriculum';
 import { audioEngine } from '../../engine/audioEngine';
 import { ChildSpeechSession } from '../../engine/speechEngine';
@@ -8,6 +8,7 @@ import { SingingBluebird } from '../SingingBluebird';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
 import { MagicMachineVisual } from '../MagicMachineVisual';
+import { MicControl, MicPhase } from '../MicControl';
 
 interface SpeakGameProps {
   unit: CurriculumUnit;
@@ -22,7 +23,7 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
 }) => {
   const [phase, setPhase] = useState<'magic' | 'rhythm'>('magic');
   const [wordIdx, setWordIdx] = useState(0);
-  const [listening, setListening] = useState(false);
+  const [micPhase, setMicPhase] = useState<MicPhase>('waiting');
   const [volume, setVolume] = useState(0);
   const [attempts, setAttempts] = useState(0);
   const [machineTriggered, setMachineTriggered] = useState(false);
@@ -32,6 +33,7 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
 
   const sessionRef = useRef<ChildSpeechSession | null>(null);
   const currentWord = unit.words[wordIdx];
+  const listening = micPhase === 'listening';
 
   const spawnBurst = (x: number, y: number) => {
     const id = Date.now() + Math.random();
@@ -43,9 +45,13 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
     if (phase === 'magic' && currentWord) {
       setMachineTriggered(false);
       setAttempts(0);
+      setMicPhase('waiting');
       setPipiMood('talking');
       audioEngine.speak(`Magic time! Say "${currentWord.word}"!`, {
-        onEnd: () => setPipiMood('happy'),
+        onEnd: () => {
+          setPipiMood('happy');
+          setMicPhase('ready');
+        },
       });
     } else if (phase === 'rhythm') {
       setRhythmBeats(0);
@@ -62,8 +68,9 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
   }, [phase, wordIdx, currentWord]);
 
   const triggerSuccess = () => {
+    sessionRef.current?.stop();
     setMachineTriggered(true);
-    setListening(false);
+    setMicPhase('waiting');
     setVolume(0);
     setPipiMood('cheering');
     audioEngine.playMagicSparkle();
@@ -85,34 +92,42 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
   };
 
   const handleStartListening = () => {
-    if (listening || machineTriggered) return;
+    if (micPhase === 'starting' || micPhase === 'listening' || machineTriggered) return;
     audioEngine.unlock();
     audioEngine.stopSpeech();
-    audioEngine.playClick();
-    setListening(true);
+    setMicPhase('starting');
     setPipiMood('curious');
 
     const session = new ChildSpeechSession();
     sessionRef.current = session;
     session.start({
       targetWords: [currentWord.word, ...currentWord.word.split(' ')],
-      timeoutMs: 3600,
+      timeoutMs: 4200,
+      onMicReady: () => {
+        setMicPhase('listening');
+        audioEngine.playMicReadyDing();
+      },
       onVolume: (lvl) => setVolume(lvl),
       onResult: (matched, _transcript, heardVoice) => {
-        setListening(false);
         setVolume(0);
 
         if (matched || attempts >= 1) {
           triggerSuccess();
         } else {
           setAttempts((a) => a + 1);
+          setMicPhase('waiting');
           setPipiMood('talking');
           audioEngine.playGentleBoing();
           audioEngine.speak(
             heardVoice
               ? `Nice try! Listen: ${currentWord.word}! Say it one more time!`
               : `Tap the mic and say "${currentWord.word}" loud!`,
-            { onEnd: () => setPipiMood('happy') }
+            {
+              onEnd: () => {
+                setPipiMood('happy');
+                setMicPhase('ready');
+              },
+            }
           );
         }
       },
@@ -205,49 +220,58 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
 
   // ==================== PHASE 1: LIVE VOICE-DRIVEN MAGIC MACHINE ====================
   return (
-    <div className="relative flex h-full w-full flex-col items-center justify-between overflow-hidden px-6 py-4">
+    <div
+      className="relative flex h-full w-full flex-col items-center justify-between overflow-hidden px-6 pb-5"
+      style={{ paddingTop: 'max(28px, calc(env(safe-area-inset-top) + 10px))' }}
+    >
       <SceneBackdrop zone={unit.zone} />
       <ParticleBurst bursts={bursts} />
 
-      {/* Top Progress */}
-      <div className="relative z-10 flex items-center gap-3 pt-1">
-        {unit.words.slice(0, 3).map((w, i) => (
-          <div
-            key={w.id}
-            className={`flex h-12 w-12 items-center justify-center rounded-full border-4 text-2xl transition-all ${
-              i < wordIdx
-                ? 'border-white bg-[#FFD54F] shadow-lg'
-                : i === wordIdx
-                ? 'scale-120 border-[#FF8A65] bg-white shadow-lg'
-                : 'border-white/75 bg-white/45 opacity-65'
-            }`}
-          >
-            {i < wordIdx ? '⭐' : w.emoji}
-          </div>
-        ))}
-      </div>
-
-      {/* Main Living Stage */}
-      <div className="relative z-10 flex w-full max-w-5xl flex-1 items-center justify-around gap-4">
-        {/* Left: Pipi holding up the target item + Replay Speaker */}
-        <div className="flex flex-col items-center">
-          <PipiMascot
-            mood={pipiMood}
-            size={145}
-            holdingEmoji={currentWord.emoji}
-            onClick={() => audioEngine.speak(currentWord.word)}
-          />
+      {/* Top Clear Goal Banner + Progress */}
+      <div className="relative z-10 flex flex-col items-center gap-2">
+        <div className="flex items-center gap-3 rounded-full border-4 border-white bg-white/95 px-6 py-1.5 shadow-lg">
+          <span className="text-3xl">{currentWord.emoji}</span>
+          <span className="text-xl font-black text-[#3E3A35]">
+            Say “{currentWord.word}”!
+          </span>
           <button
             type="button"
             onClick={() => audioEngine.speak(currentWord.word)}
-            className="jelly-btn -mt-2 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FFD54F] text-[#3E3A35] shadow-xl"
+            className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#FFD54F] text-[#3E3A35]"
             aria-label="Replay word"
           >
-            <Volume2 className="h-7 w-7" />
+            <Volume2 className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Center: HUGE Live Animated Magic Machine */}
+        <div className="flex items-center gap-2.5">
+          {unit.words.slice(0, 3).map((w, i) => (
+            <div
+              key={w.id}
+              className={`flex h-9 w-9 items-center justify-center rounded-full border-3 text-base transition-all ${
+                i < wordIdx
+                  ? 'border-white bg-[#FFD54F] shadow'
+                  : i === wordIdx
+                  ? 'scale-115 border-[#FF8A65] bg-white shadow'
+                  : 'border-white/75 bg-white/45 opacity-65'
+              }`}
+            >
+              {i < wordIdx ? '⭐' : w.emoji}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Main Living Stage: Pipi + Huge Magic Machine */}
+      <div className="relative z-10 flex w-full max-w-4xl flex-1 items-center justify-center gap-12">
+        <PipiMascot
+          mood={pipiMood}
+          size={150}
+          holdingEmoji={currentWord.emoji}
+          speechText={listening ? `Say "${currentWord.word}"!` : undefined}
+          onClick={() => audioEngine.speak(currentWord.word)}
+        />
+
         <MagicMachineVisual
           type={unit.magicMachine}
           itemEmoji={currentWord.emoji}
@@ -256,50 +280,30 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
           listening={listening}
           triggered={machineTriggered}
         />
-
-        {/* Right: Big Zero-Text Pulsing Mic Orb + Shy-Kid Magic Wand Helper */}
-        <div className="flex flex-col items-center gap-5">
-          <div className="relative flex items-center justify-center">
-            {listening && (
-              <>
-                <div className="pointer-events-none absolute h-40 w-40 rounded-full bg-[#4FC3F7]/45 animate-ripple" />
-                <div
-                  className="pointer-events-none absolute rounded-full bg-[#FFD54F]/45 transition-transform duration-75"
-                  style={{
-                    width: `${136 + volume * 90}px`,
-                    height: `${136 + volume * 90}px`,
-                  }}
-                />
-              </>
-            )}
-            <button
-              type="button"
-              onClick={handleStartListening}
-              disabled={machineTriggered}
-              className={`jelly-btn relative z-10 flex h-34 w-34 items-center justify-center rounded-full border-8 border-white text-white shadow-2xl ${
-                listening ? 'bg-[#4FC3F7] scale-110' : 'bg-[#FF8A65] animate-breathe'
-              }`}
-              aria-label="Speak"
-            >
-              <Mic className="h-16 w-16" />
-            </button>
-          </div>
-
-          {/* Cute zero-text Magic Wand button if child is shy or device lacks mic */}
-          <button
-            type="button"
-            onClick={triggerSuccess}
-            disabled={machineTriggered}
-            className="jelly-btn flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-white/90 text-[#FFB74D] shadow-lg"
-            title="Magic helper"
-            aria-label="Say with Pipi"
-          >
-            <Sparkles className="h-7 w-7" />
-          </button>
-        </div>
       </div>
 
-      <div className="h-4" />
+      {/* Bottom: Unified Crystal-Clear Microphone Control + Friendly Skip/Helper */}
+      <div className="relative z-10 flex items-end gap-4 pb-1">
+        <MicControl
+          phase={micPhase}
+          volume={volume}
+          readyLabel={`Tap & Say “${currentWord.word}”`}
+          listeningLabel={`SPEAK NOW! Say “${currentWord.word}”`}
+          disabled={machineTriggered}
+          onPress={handleStartListening}
+        />
+
+        <button
+          type="button"
+          onClick={triggerSuccess}
+          disabled={machineTriggered}
+          className="jelly-btn mb-2 flex h-14 items-center gap-1.5 rounded-full border-4 border-white bg-white/90 px-4 text-sm font-black text-[#7A7267] shadow-lg"
+          title="Say together with Pipi"
+        >
+          <Sparkles className="h-5 w-5 text-[#FFB74D]" />
+          <span>With Pipi</span>
+        </button>
+      </div>
     </div>
   );
 };

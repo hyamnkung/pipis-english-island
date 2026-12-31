@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { CurriculumUnit, LevelType } from '../data/curriculum';
+import { getVolumeGameConfig } from '../data/volumeGames';
 import { audioEngine } from '../engine/audioEngine';
 import { PipiMascot } from './PipiMascot';
 import { SceneBackdrop } from './SceneBackdrop';
@@ -31,8 +32,12 @@ export const UnitPathView: React.FC<UnitPathViewProps> = ({
   onBack,
   onStartLevel,
 }) => {
+  const volCfg = getVolumeGameConfig(unit);
+  const levelItems = LEVEL_META.map((l) =>
+    l.type === 'volume' ? { ...l, emoji: volCfg.badgeEmoji } : l
+  );
   const nextRecommended =
-    LEVEL_META.find((l) => !completedLevels.includes(l.type))?.type || 'immerse';
+    levelItems.find((l) => !completedLevels.includes(l.type))?.type || 'immerse';
 
   return (
     <div
@@ -75,7 +80,7 @@ export const UnitPathView: React.FC<UnitPathViewProps> = ({
         />
 
         <div className="flex w-full max-w-4xl items-center justify-around gap-4">
-          {LEVEL_META.map((lvl, idx) => {
+          {levelItems.map((lvl, idx) => {
             const done = completedLevels.includes(lvl.type);
             const isNext = lvl.type === nextRecommended;
             return (

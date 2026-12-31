@@ -84,6 +84,43 @@ for (const u of units) {
     u.reward.word,
     ...u.chant,
   ];
+  const variants = ['blanket', 'balloon', 'grow', 'race'];
+  const variant = variants[(u.unitNumber - 1) % variants.length];
+  const softWord = u.id === 'u1-hello' ? u.words[3] : u.words[0];
+  const loudWord =
+    u.id === 'u1-hello'
+      ? u.words[1]
+      : u.words[Math.min(u.words.length - 1, (u.unitNumber % 3) + 1)];
+
+  if (variant === 'balloon') {
+    list.push(
+      `Shhh! Whisper ${softWord.word} to float the bubble!`,
+      `Now say ${loudWord.word} loudly to blow up the giant balloon!`,
+      `Wow! Soft ${softWord.word} floated up!`,
+      `Pop! Giant ${loudWord.word} balloon!`
+    );
+  } else if (variant === 'grow') {
+    list.push(
+      `Whisper ${softWord.word} softly to sprinkle magic sparkles!`,
+      `Now shout ${loudWord.word} to grow a giant ${loudWord.word}!`,
+      `Sparkle! Little ${softWord.word} is happy!`,
+      `Whoa! A super giant ${loudWord.word}!`
+    );
+  } else if (variant === 'race') {
+    list.push(
+      `Shhh! Say ${softWord.word} softly to tiptoe across the bridge!`,
+      `Now shout ${loudWord.word} to zoom to the finish line!`,
+      `Great! Quiet ${softWord.word} crossed the bridge!`,
+      `Zoom! ${loudWord.word} wins the race!`
+    );
+  } else {
+    list.push(
+      `Shhh! Be quiet! Say ${softWord.word} softly!`,
+      `Now be loud! Shout ${loudWord.word}!`,
+      `Shhh! Sweet dreams, ${softWord.word}!`,
+      `Yay! ${loudWord.word} jumped up high!`
+    );
+  }
   for (const w of u.words) {
     const playPrompt = u.playPromptTemplate.replace('{word}', w.word);
     const applySentence = w.applySentence || u.applySentenceTemplate.replace('{word}', w.word);

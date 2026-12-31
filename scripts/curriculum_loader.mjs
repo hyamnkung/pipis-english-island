@@ -135,3 +135,75 @@ export function collectUnitPhrases(unit, curriculum, volumeGames, rhymeData) {
 
   return Array.from(new Set(list));
 }
+
+// Collect character-scoped lines (speaker !== 'pipi') so Bear, Bluebird & Robot each have their own real en-US voice!
+export const CORE_CHARACTER_ENTRIES = [
+  { speaker: 'bear', text: 'Here you are!' },
+  { speaker: 'robot', text: 'Oops! Try again!' },
+];
+
+export function collectUnitCharacterEntries(unit, curriculum, rhymeData) {
+  const entries = [];
+  const add = (speaker, text) => {
+    if (text && text.trim()) entries.push({ speaker, text });
+  };
+
+  // 1. Hungry Bear lines: Bear comic questions + 'feed' prompts & praises
+  if ((unit.comicSpeaker || 'bear') === 'bear') {
+    add('bear', unit.comicQuestion);
+  }
+  if (unit.playMode === 'feed') {
+    for (const w of unit.words) {
+      add('bear', unit.playPromptTemplate.replace('{word}', w.word));
+      add('bear', getSemanticPraise('feed', w.word));
+    }
+    const rev = curriculum.getUnitReviewRound(unit);
+    if (rev && rev.isColorCombo) {
+      add('bear', rev.prompt);
+      add('bear', rev.praise);
+    }
+  }
+
+  // 2. Singing Bluebird lines: Chants + RhymeGame lines + Transfer Round prompts
+  for (const line of unit.chant) {
+    add('bluebird', line);
+  }
+  if (unit.stage >= 2) {
+    for (const w of unit.words) {
+      add('bluebird', `Find the ${w.word}!`);
+      add('bluebird', `Yay! ${w.word}! Good job!`);
+    }
+  }
+  if (rhymeData && unit.stage >= 3) {
+    for (const r of rhymeData.getUnitRhymeRounds(unit)) {
+      add('bluebird', `Listen! Which word rhymes with ${r.anchorWord}?`);
+      add('bluebird', `Which word rhymes with ${r.anchorWord}?`);
+      add('bluebird', `${r.anchorWord}!`);
+      add('bluebird', `${r.matchWord}!`);
+      add('bluebird', `${r.distractorWord}!`);
+      add('bluebird', `Yay! ${r.anchorWord} and ${r.matchWord} rhyme!`);
+    }
+  }
+
+  // 3. Goofy Robot lines: 'sort' prompts & praises
+  if (unit.playMode === 'sort') {
+    for (const w of unit.words) {
+      add('robot', unit.playPromptTemplate.replace('{word}', w.word));
+      add('robot', getSemanticPraise('sort', w.word));
+    }
+    const rev = curriculum.getUnitReviewRound(unit);
+    if (rev && unit.id === 'u19-market') {
+      add('robot', rev.prompt);
+      add('robot', rev.praise);
+    }
+  }
+
+  // Deduplicate by speaker:text
+  const seen = new Set();
+  return entries.filter((e) => {
+    const k = `${e.speaker}:${e.text.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}

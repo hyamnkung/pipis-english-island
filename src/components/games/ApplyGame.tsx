@@ -104,6 +104,7 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
       setSaveError(null);
       setMicPhase('waiting');
       audioEngine.speak(panel1Question, {
+        speaker: panel1Speaker,
         onEnd: () => {
           setActiveComicPanel(2);
           setMicPhase('ready');
@@ -147,6 +148,7 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
     setIsPlayingComic(true);
     setActiveComicPanel(1);
     audioEngine.speak(panel1Question, {
+      speaker: panel1Speaker,
       onEnd: () => {
         setActiveComicPanel(2);
         const finishPlay = () => {
@@ -275,6 +277,7 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
       setSocialTurn2('asking');
       setActiveComicPanel(1);
       audioEngine.speak('Here you are!', {
+        speaker: panel1Speaker,
         onEnd: () => setActiveComicPanel(2),
       });
       return;
@@ -350,7 +353,10 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
             type="button"
             onClick={() => {
               setActiveComicPanel(1);
-              audioEngine.speak(panel1Question, { onEnd: () => setActiveComicPanel(2) });
+              audioEngine.speak(panel1Question, {
+                speaker: panel1Speaker,
+                onEnd: () => setActiveComicPanel(2),
+              });
             }}
             className={`jelly-btn relative flex h-72 w-96 flex-col items-center justify-between rounded-[2.8rem] border-8 bg-white/95 p-5 shadow-2xl transition-all ${
               activeComicPanel === 1
@@ -543,7 +549,7 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
             <button
               type="button"
               onClick={() => {
-                audioEngine.playSuccess();
+                audioEngine.playSceneToComicStinger();
                 setPhase('comic');
               }}
               className="jelly-btn flex h-20 w-28 items-center justify-center rounded-full border-6 border-white bg-[#66BB6A] text-white shadow-2xl"

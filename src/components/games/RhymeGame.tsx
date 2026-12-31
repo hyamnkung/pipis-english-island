@@ -59,6 +59,7 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
         `${current.anchorWord}!`,
       ],
       {
+        speaker: 'bluebird',
         gapMs: 260,
         onEnd: () => setSinging(false),
       }
@@ -94,6 +95,7 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
       onLogEvent(`${current.anchorWord}-${current.matchWord}`, 'rhyme_matched');
 
       audioEngine.speak(`Yay! ${current.anchorWord} and ${current.matchWord} rhyme!`, {
+        speaker: 'bluebird',
         onEnd: () => {
           setSinging(false);
           setTimeout(() => {
@@ -111,10 +113,15 @@ export const RhymeGame: React.FC<RhymeGameProps> = ({
       audioEngine.playRobotBoop();
       setWrongTry(true);
       setTimeout(() => setWrongTry(false), 1800);
-      audioEngine.speakSequence(
-        ['Oops! Try again!', `${choice.word}!`, `Which word rhymes with ${current.anchorWord}?`],
-        { gapMs: 220 }
-      );
+      audioEngine.speak('Oops! Try again!', {
+        speaker: 'robot',
+        onEnd: () => {
+          audioEngine.speakSequence(
+            [`${choice.word}!`, `Which word rhymes with ${current.anchorWord}?`],
+            { speaker: 'bluebird', gapMs: 220 }
+          );
+        },
+      });
     }
   };
 

@@ -86,10 +86,10 @@ export function App() {
     state.settings.preferredVoiceName,
   ]);
 
-  // Switch BGM musical mood based on active screen
+  // Switch BGM musical mood: light music on Home/Map/Treehouse, QUIET focus during learning games!
   useEffect(() => {
-    if (screen.view === 'game') {
-      audioEngine.setBgmScene('game');
+    if (screen.view === 'game' || screen.view === 'parent') {
+      audioEngine.setBgmScene('quiet');
     } else if (screen.view === 'treehouse') {
       audioEngine.setBgmScene('treehouse');
     } else {
@@ -144,6 +144,7 @@ export function App() {
 
   const handleStartLevel = (unit: CurriculumUnit, level: LevelType) => {
     setLastVisited(unit.id, level);
+    audioEngine.playStoryEnterStinger();
     setScreen({ view: 'game', unit, level });
   };
 

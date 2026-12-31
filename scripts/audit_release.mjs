@@ -7,7 +7,9 @@ import {
   ROOT_DIR,
   loadCurriculumRuntime,
   CORE_SYSTEM_PHRASES,
+  CORE_CHARACTER_ENTRIES,
   collectUnitPhrases,
+  collectUnitCharacterEntries,
 } from './curriculum_loader.mjs';
 
 const { curriculum, volumeGames, rhymeData, storyMissions } = loadCurriculumRuntime();
@@ -127,7 +129,6 @@ check('100% runtime audio coverage (0 missing prompts, reviews, rhymes, transfer
   assert.deepStrictEqual(missingManifest, [], `Missing manifest entries: ${missingManifest.slice(0, 5).join(' | ')}`);
   assert.deepStrictEqual(missingDisk, [], `Missing MP3 files on disk: ${missingDisk.slice(0, 5).join(' | ')}`);
 
-  // Every required audio file is also included in at least one offline pack
   const packFileSet = new Set(packs.flatMap((p) => p.files));
   const missingInPacks = [];
   for (const line of allRequired) {
@@ -135,6 +136,29 @@ check('100% runtime audio coverage (0 missing prompts, reviews, rhymes, transfer
     if (fname && !packFileSet.has(fname)) missingInPacks.push(line);
   }
   assert.deepStrictEqual(missingInPacks, [], `Files missing from unit-packs.json: ${missingInPacks.slice(0, 5).join(' | ')}`);
+});
+
+await check('Multi-character voice cast (Bear, Bluebird, Robot) & quiet game BGM verified', () => {
+  const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'App.tsx'), 'utf-8');
+  assert.match(appSrc, /setBgmScene\('quiet'\)/, 'Learning games must enter quiet BGM scene');
+
+  const charEntries = [...CORE_CHARACTER_ENTRIES];
+  for (const u of units) {
+    charEntries.push(...collectUnitCharacterEntries(u, curriculum, rhymeData));
+  }
+  const packFileSet = new Set(packs.flatMap((p) => p.files));
+  const missingChar = [];
+  for (const e of charEntries) {
+    const key = `${e.speaker}:${norm(e.text)}`;
+    const fname = manifest[key];
+    if (!fname || !fs.existsSync(path.join(audioDir, fname)) || !packFileSet.has(fname)) {
+      missingChar.push(key);
+    }
+  }
+  assert.deepStrictEqual(missingChar, [], `Missing multi-character MP3s: ${missingChar.slice(0, 5).join(' | ')}`);
+  assert.ok(charEntries.some((e) => e.speaker === 'bear'));
+  assert.ok(charEntries.some((e) => e.speaker === 'bluebird'));
+  assert.ok(charEntries.some((e) => e.speaker === 'robot'));
 });
 
 check('Service Worker strictly scopes cache deletion to pipi-* prefix', () => {

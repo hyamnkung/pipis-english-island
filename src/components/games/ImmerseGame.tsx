@@ -123,6 +123,7 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
           }, 350);
         } else if (!upcoming && phase === 'peekaboo') {
           setPipiMood('cheering');
+          audioEngine.playSceneToComicStinger();
           audioEngine.speak("Hooray! Let's sing!", {
             onEnd: () => {
               setTimeout(() => {
@@ -190,6 +191,7 @@ export const ImmerseGame: React.FC<ImmerseGameProps> = ({
       audioEngine.speak(unit.chant[idx], {
         rate: 0.9,
         pitch: 1.18,
+        speaker: 'bluebird',
         onEnd: () => {
           if (!chantCancelRef.current) {
             setStressBeat(-1);

@@ -1,7 +1,15 @@
 // 3-Layer Audio Engine: Voice (TTS) > SFX > BGM with Automatic Ducking
 // Hardened for Windows Chrome/Edge, iPad Safari, and React StrictMode
 
-export type BgmScene = 'island' | 'game' | 'treehouse';
+export type BgmScene = 'island' | 'treehouse' | 'quiet';
+export type CharacterSpeaker = 'pipi' | 'bear' | 'bluebird' | 'robot';
+
+export interface SpeakOptions {
+  rate?: number;
+  pitch?: number;
+  speaker?: CharacterSpeaker;
+  onEnd?: () => void;
+}
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -223,19 +231,21 @@ class AudioEngine {
     this.sfxEnabled = enabled;
   }
 
-  // Completely pause BGM during mic listening/recording or songs so English audio never competes
+  // Completely pause BGM during mic listening/recording, songs, or quiet learning stages
   public suspendBgm(suspended: boolean) {
     this.bgmSuspended = suspended;
     if (!this.ctx || !this.bgmGain) return;
     const now = this.ctx.currentTime;
+    const baseGain = this.bgmScene === 'quiet' ? 0.0001 : this.bgmScene === 'treehouse' ? 0.15 : 0.18;
     this.bgmGain.gain.cancelScheduledValues(now);
-    this.bgmGain.gain.setTargetAtTime(suspended ? 0.0001 : this.isSpeaking ? 0.05 : 0.22, now, 0.06);
+    this.bgmGain.gain.setTargetAtTime(suspended ? 0.0001 : this.isSpeaking ? 0.04 : baseGain, now, 0.06);
   }
 
   private duckBgm(duck: boolean) {
     if (!this.ctx || !this.bgmGain) return;
     const now = this.ctx.currentTime;
-    const target = this.bgmSuspended ? 0.0001 : duck ? 0.05 : 0.22;
+    const baseGain = this.bgmScene === 'quiet' ? 0.0001 : this.bgmScene === 'treehouse' ? 0.15 : 0.18;
+    const target = this.bgmSuspended || this.bgmScene === 'quiet' ? 0.0001 : duck ? 0.04 : baseGain;
     this.bgmGain.gain.cancelScheduledValues(now);
     this.bgmGain.gain.setTargetAtTime(target, now, 0.12);
   }
@@ -245,10 +255,23 @@ class AudioEngine {
     this.bgmScene = scene;
     if (scene === 'treehouse') {
       this.trackIndex = 3; // Starry Treehouse Waltz
-    } else if (scene === 'game' && this.trackIndex === 3) {
-      this.trackIndex = 1; // Jump to upbeat Picnic Bounce
+    } else if (scene === 'island' && this.trackIndex === 3) {
+      this.trackIndex = 0;
     }
     this.bgmStep = 0;
+    if (this.ctx && this.bgmGain) {
+      const now = this.ctx.currentTime;
+      const target =
+        this.bgmSuspended || scene === 'quiet'
+          ? 0.0001
+          : this.isSpeaking
+          ? 0.04
+          : scene === 'treehouse'
+          ? 0.15
+          : 0.18;
+      this.bgmGain.gain.cancelScheduledValues(now);
+      this.bgmGain.gain.setTargetAtTime(target, now, 0.16);
+    }
   }
 
   public nextBgmTrack(): string {
@@ -561,7 +584,7 @@ class AudioEngine {
     ];
 
     this.bgmTimer = window.setInterval(() => {
-      if (!this.bgmEnabled || this.bgmSuspended || !this.ctx || !this.bgmGain) return;
+      if (!this.bgmEnabled || this.bgmSuspended || this.bgmScene === 'quiet' || !this.ctx || !this.bgmGain) return;
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
         return;
@@ -630,9 +653,15 @@ class AudioEngine {
         }
         if (beatInBar === 4) {
           this.playWoodblock(ctx, dest, true, 0.11);
-        } else if (beatInBar === 7 && (section === 1 || this.bgmScene === 'game')) {
+        } else if (beatInBar === 7 && section === 1) {
           this.playWoodblock(ctx, dest, false, 0.09);
         }
+      }
+
+      // Subtle meadow bird ambiance once every 64 steps on Island exploration!
+      if (this.bgmScene === 'island' && songPos === 63) {
+        this.playTone(1380, 0.07, 'sine', 0.07, 0, 1760);
+        this.playTone(1520, 0.09, 'sine', 0.06, 0.09, 1980);
       }
 
       // Cute subtle fairy chime on section transitions to keep young ears delighted!
@@ -805,6 +834,66 @@ class AudioEngine {
     this.playTone(659.25, 0.16, 'sine', 0.26, 0.08);
   }
 
+  // ==================== STORY TRANSITION STINGERS ====================
+  public playStoryEnterStinger() {
+    // Warm 4-note ascending marimba+bell opening motif (~0.6s)
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this.playTone(f, 0.22, 'triangle', 0.24, i * 0.085);
+    });
+  }
+
+  public playSceneToComicStinger() {
+    // Dreamy celesta/harp transition glissando (~0.7s)
+    [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => {
+      this.playTone(f, 0.24, 'sine', 0.18, i * 0.075);
+    });
+  }
+
+  // ==================== ACTION-SPECIFIC SHORT SFX ====================
+  public playPaintSplash() {
+    // Cheerful brush swoosh + bright color pop
+    this.playTone(360, 0.16, 'sine', 0.26, 0, 940);
+    this.playTone(1174.66, 0.14, 'triangle', 0.2, 0.08, 1396.91);
+  }
+
+  public playWaterSplash() {
+    // Filtered bubbly water splash for washing Bear clean
+    if (!this.sfxEnabled) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1200, now);
+    filter.frequency.exponentialRampToValueAtTime(2800, now + 0.18);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.exponentialRampToValueAtTime(0.24, now + 0.02);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.22);
+    this.playTone(440, 0.09, 'sine', 0.22, 0.05, 880);
+    this.playTone(620, 0.1, 'sine', 0.2, 0.13, 1120);
+  }
+
+  public playCandleLight() {
+    // Warm delicate celesta sparkle when lighting a birthday candle
+    this.playTone(1046.5, 0.28, 'sine', 0.22, 0);
+    this.playTone(1567.98, 0.32, 'sine', 0.18, 0.07);
+  }
+
+  public playScenePlace() {
+    // Satisfying soft wooden marimba placement click-pop
+    this.playTone(440, 0.11, 'triangle', 0.28, 0, 659.25);
+    this.playTone(880, 0.12, 'sine', 0.18, 0.05);
+  }
+
   private stopVoiceAudio() {
     if (this.voiceAudio) {
       this.voiceAudio.onended = null;
@@ -814,10 +903,10 @@ class AudioEngine {
     }
   }
 
-  // Play multiple verified phrases in sequence (ensures 100% offline MP3 cache hits for errors & radio!)
+  // Play multiple verified phrases in sequence (supports per-character speaker voices!)
   public speakSequence(
     texts: string[],
-    options?: { rate?: number; pitch?: number; gapMs?: number; onEnd?: () => void }
+    options?: SpeakOptions & { gapMs?: number }
   ) {
     const clean = texts.filter((t) => t && t.trim().length > 0);
     if (clean.length === 0) {
@@ -832,10 +921,10 @@ class AudioEngine {
         options?.onEnd?.();
         return;
       }
-      // Restore expected token check by advancing via internal call
       this.speakInternal(clean[idx], seqToken, {
         rate: options?.rate,
         pitch: options?.pitch,
+        speaker: options?.speaker,
         onEnd: () => {
           if (this.speakToken !== seqToken) return;
           if (idx + 1 >= clean.length) {
@@ -853,7 +942,7 @@ class AudioEngine {
     runStep(0);
   }
 
-  public speak(text: string, options?: { rate?: number; pitch?: number; onEnd?: () => void }) {
+  public speak(text: string, options?: SpeakOptions) {
     const token = ++this.speakToken;
     this.speakInternal(text, token, options);
   }
@@ -861,7 +950,7 @@ class AudioEngine {
   private speakInternal(
     text: string,
     token: number,
-    options?: { rate?: number; pitch?: number; onEnd?: () => void }
+    options?: SpeakOptions
   ) {
     this.unlock();
 
@@ -879,14 +968,17 @@ class AudioEngine {
       return;
     }
 
-    // 1. Prefer pre-generated studio American English child-voice MP3 (identical across Firefox/Chrome/Edge/iPad!)
+    // 1. Prefer pre-generated studio multi-character en-US MP3 (Pipi / Bear / Bluebird / Robot!)
     const useStudioChildMp3 = this.voiceStyle === 'child' && this.preferredVoiceName === 'auto';
     if (useStudioChildMp3) {
       const key = this.normalizeKey(text);
+      const speaker = options?.speaker || 'pipi';
       const tryPlayMp3 = (manifest: Record<string, string>) => {
         if (token !== this.speakToken) return;
 
-        const filename = manifest[key];
+        // Character-scoped voice lookup first (e.g. "bear:what fruit do you like?"), fallback to default Pipi key
+        const filename =
+          (speaker !== 'pipi' ? manifest[`${speaker}:${key}`] : undefined) || manifest[key];
         if (!filename) {
           this.speakViaBrowserTts(text, token, options);
           return;

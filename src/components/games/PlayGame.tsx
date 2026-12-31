@@ -6,7 +6,7 @@ import {
   PlayModeType,
   getUnitReviewRound,
 } from '../../data/curriculum';
-import { audioEngine } from '../../engine/audioEngine';
+import { audioEngine, CharacterSpeaker } from '../../engine/audioEngine';
 import { PipiMascot, PipiMood } from '../PipiMascot';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
@@ -168,6 +168,13 @@ export const PlayGame: React.FC<PlayGameProps> = ({
   const target = activeRound?.target;
   const options = activeRound?.options || [];
   const activeMode = activeRound?.mode || unit.playMode;
+  const roundSpeaker: CharacterSpeaker = activeRound?.isTransfer
+    ? 'bluebird'
+    : activeMode === 'feed'
+    ? 'bear'
+    : activeMode === 'sort'
+    ? 'robot'
+    : 'pipi';
   // Every single unit's core rounds use its dedicated StoryStageCanvas (zero generic bubble monotony!).
   // Only Transfer Rounds & cross-unit Review Rounds use the distinct Singing Bluebird floating stage.
   const useStoryStage =
@@ -210,6 +217,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       audioEngine.playBearTummyRumble();
     }
     audioEngine.speak(activeRound.prompt, {
+      speaker: roundSpeaker,
       onEnd: () => setPipiMood('happy'),
     });
     startIdleHints(activeRound.prompt);
@@ -243,12 +251,24 @@ export const PlayGame: React.FC<PlayGameProps> = ({
       }
       spawnBurst(burstX, burstY);
 
-      if (activeMode === 'feed') audioEngine.playCrunch();
+      // Action-specific short SFX matched to each Story Mission Stage!
+      if (mission.stageKind === 'paint') audioEngine.playPaintSplash();
+      else if (mission.stageKind === 'clean') audioEngine.playWaterSplash();
+      else if (mission.stageKind === 'candles') audioEngine.playCandleLight();
+      else if (
+        mission.stageKind === 'habitat' ||
+        mission.stageKind === 'album' ||
+        mission.stageKind === 'weather' ||
+        mission.stageKind === 'dress'
+      ) {
+        audioEngine.playScenePlace();
+      } else if (activeMode === 'feed') audioEngine.playCrunch();
       else if (activeMode === 'care' || activeMode === 'give') audioEngine.playMagicSparkle();
       else audioEngine.playPop();
       audioEngine.playSuccess();
 
       audioEngine.speak(activeRound.praise, {
+        speaker: roundSpeaker,
         onEnd: () => {
           setTimeout(() => {
             if (roundIdx + 1 >= rounds.length) {
@@ -261,7 +281,7 @@ export const PlayGame: React.FC<PlayGameProps> = ({
         },
       });
     } else {
-      // Gentle zero-punishment feedback using 100% pre-generated offline MP3 sequence!
+      // Gentle zero-punishment feedback using Goofy Robot voice + active speaker replay!
       audioEngine.playRobotBoop();
       setWrongAttempts((w) => w + 1);
       setBouncedId(item.id);
@@ -273,9 +293,15 @@ export const PlayGame: React.FC<PlayGameProps> = ({
         setShowSillyRobot(false);
         setRobotMood('asking');
       }, 2400);
-      audioEngine.speakSequence(['Oops! Try again!', item.word, activeRound.prompt], {
-        gapMs: 220,
-        onEnd: () => setPipiMood('happy'),
+      audioEngine.speak('Oops! Try again!', {
+        speaker: 'robot',
+        onEnd: () => {
+          audioEngine.speakSequence([item.word, activeRound.prompt], {
+            speaker: roundSpeaker,
+            gapMs: 220,
+            onEnd: () => setPipiMood('happy'),
+          });
+        },
       });
       startIdleHints(activeRound.prompt);
     }

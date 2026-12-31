@@ -8,7 +8,7 @@ import {
 } from '../../data/curriculum';
 import { LearningEventKind, SceneItemSnapshot } from '../../store/useAppStore';
 import { audioEngine } from '../../engine/audioEngine';
-import { VoiceRecorder } from '../../engine/speechEngine';
+import { VoiceRecorder, formatMicErrorZh } from '../../engine/speechEngine';
 import { saveRecordingBlob } from '../../engine/mediaDb';
 import { PipiMascot } from '../PipiMascot';
 import { HungryBear } from '../HungryBear';
@@ -177,33 +177,40 @@ export const ApplyGame: React.FC<ApplyGameProps> = ({
 
     const rec = new VoiceRecorder();
     recorderRef.current = rec;
-    const result = await rec.start((lvl) => setVolume(lvl));
+    const result = await rec.start(
+      (lvl) => setVolume(lvl),
+      () => {
+        // Released cleanly when iPad went to background
+        setMicPhase('ready');
+        setVolume(0);
+      }
+    );
 
     if (result.ok) {
+      // Ready-ding already finished before mediaRecorder.start() inside VoiceRecorder!
       setMicPhase('listening');
-      audioEngine.playMicReadyDing();
     } else {
-      // HONEST FAILURE: Never fake recording or save null audio!
       setMicPhase('error');
       setVolume(0);
       setMicError(
-        result.reason === 'denied'
-          ? '未获得麦克风权限，无法录制原声。可允许权限后重试，或直接点「完成绘本」保存你的场景作品。'
-          : '当前浏览器不支持录音，可以直接点「完成绘本」保存你的场景作品。'
+        formatMicErrorZh(result.reason || 'denied', '直接点「不录音直接完成」保存场景作品')
       );
     }
   };
 
   const handleStopRecord = async () => {
     if (!recorderRef.current) return;
+    // Stop & finalize recording FIRST before playing stop-chime so the chime NEVER bleeds into the file!
+    const { blob, hadVoice } = await recorderRef.current.stopResult();
     audioEngine.playMicStopChime();
-    const blob = await recorderRef.current.stopBlob();
     setMicPhase('ready');
     setVolume(0);
 
-    if (!blob) {
+    if (!blob || !hadVoice) {
       setMicPhase('error');
-      setMicError('刚才没有采集到声音，请再点话筒试一次。');
+      setMicError(
+        '刚才没有检测到清晰人声（可能是设备静音或尚未开口），请靠近话筒再试一次，或直接点「不录音直接完成」。'
+      );
       return;
     }
 

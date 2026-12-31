@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import vm from 'vm';
+import ts from 'typescript';
 import assert from 'assert';
 import {
   ROOT_DIR,
@@ -16,8 +18,8 @@ const packs = JSON.parse(fs.readFileSync(path.join(audioDir, 'unit-packs.json'),
 const norm = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
 let passed = 0;
-function check(name, fn) {
-  fn();
+async function check(name, fn) {
+  await fn();
   passed++;
   console.log(`  ✓ ${name}`);
 }
@@ -172,14 +174,97 @@ check('Minimalist ChildHomeHub & 25-word cohesive Storybook SVG library present'
   assert.doesNotMatch(celebSrc, />Continue</);
 });
 
-check('Honest microphone & recording invariants preserved in source', () => {
+await check('Honest microphone & recording invariants preserved in source', () => {
   const speechSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'engine', 'speechEngine.ts'), 'utf-8');
-  assert.match(speechSrc, /if \(!micActive && !asrActive\)/);
-  assert.match(speechSrc, /onMicError\?\.\(reason\)/);
+  assert.match(speechSrc, /if \(!micActive\)/);
+  assert.match(speechSrc, /onMicError\?\.\(errorReason\)/);
+  assert.match(speechSrc, /visibilitychange/);
+  // Verify ready-ding plays BEFORE mediaRecorder.start() so ding never bleeds into recordings!
+  const dingPos = speechSrc.indexOf('audioEngine.playMicReadyDing();', speechSrc.indexOf('class VoiceRecorder'));
+  const startRecPos = speechSrc.indexOf('this.mediaRecorder.start();');
+  assert.ok(dingPos > 0 && startRecPos > dingPos, 'playMicReadyDing must run before mediaRecorder.start()');
+
   const applySrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'games', 'ApplyGame.tsx'), 'utf-8');
   assert.doesNotMatch(applySrc, /audioDataUrl:\s*null/);
+  assert.match(applySrc, /if \(!blob \|\| !hadVoice\)/);
+  const stopPos = applySrc.indexOf('stopResult()');
+  const chimePos = applySrc.indexOf('playMicStopChime()');
+  assert.ok(stopPos > 0 && chimePos > stopPos, 'stopResult() must finish before playMicStopChime()');
+
+  const volSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'games', 'VoiceVolumeGame.tsx'), 'utf-8');
+  assert.match(volSrc, /visibilitychange/);
+
   const portalSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'components', 'ParentPortal.tsx'), 'utf-8');
   assert.doesNotMatch(portalSrc, /已符合 Kids Category 儿童隐私合规/);
+});
+
+await check('Runtime unit tests: speechEngine error taxonomy, denied mic & busy recorder never fake success', async () => {
+  const speechCode = ts.transpileModule(
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'engine', 'speechEngine.ts'), 'utf-8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+  ).outputText;
+
+  const bgmEvents = [];
+  const mockAudioEngine = {
+    suspendBgm: (v) => bgmEvents.push(v),
+    stopSpeech: () => {},
+    playMicReadyDing: () => {},
+  };
+
+  let nextGetUserMedia = async () => {
+    const err = new Error('denied');
+    err.name = 'NotAllowedError';
+    throw err;
+  };
+
+  const exportsObj = {};
+  const sandbox = {
+    exports: exportsObj,
+    setTimeout,
+    clearTimeout,
+    navigator: {
+      mediaDevices: {
+        getUserMedia: (...args) => nextGetUserMedia(...args),
+      },
+    },
+    MediaRecorder: class {},
+    require: (mod) => {
+      if (mod === './audioEngine') return { audioEngine: mockAudioEngine };
+      throw new Error(`Unexpected require: ${mod}`);
+    },
+  };
+  vm.runInNewContext(speechCode, sandbox);
+
+  // 1. Error taxonomy mapping
+  assert.strictEqual(exportsObj.classifyMicError({ name: 'NotAllowedError' }), 'denied');
+  assert.strictEqual(exportsObj.classifyMicError({ name: 'NotFoundError' }), 'not_found');
+  assert.strictEqual(exportsObj.classifyMicError({ name: 'NotReadableError' }), 'busy');
+
+  // 2. Denied permission in ChildSpeechSession -> NEVER calls onMicReady, MUST call onMicError('denied') & resume BGM
+  let readyFired = false;
+  let receivedErr = null;
+  const session = new exportsObj.ChildSpeechSession();
+  await session.start({
+    targetWords: ['apple'],
+    onMicReady: () => { readyFired = true; },
+    onMicError: (r) => { receivedErr = r; },
+    onResult: () => {},
+  });
+  assert.strictEqual(readyFired, false, 'onMicReady must NOT fire when permission is denied');
+  assert.strictEqual(receivedErr, 'denied');
+  assert.strictEqual(bgmEvents[0], true);
+  assert.strictEqual(bgmEvents[bgmEvents.length - 1], false);
+
+  // 3. Busy microphone in VoiceRecorder -> returns { ok: false, reason: 'busy' }
+  nextGetUserMedia = async () => {
+    const err = new Error('in use');
+    err.name = 'NotReadableError';
+    throw err;
+  };
+  const rec = new exportsObj.VoiceRecorder();
+  const res = await rec.start();
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.reason, 'busy');
 });
 
 console.log(`\nALL ${passed} PRODUCT AUDIT CHECKS PASSED!`);

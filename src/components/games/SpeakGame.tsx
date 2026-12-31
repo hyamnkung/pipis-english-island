@@ -3,7 +3,7 @@ import { Volume2, Headphones } from 'lucide-react';
 import { CurriculumUnit, getApplySentence, getWordSyllables } from '../../data/curriculum';
 import { LearningEventKind } from '../../store/useAppStore';
 import { audioEngine } from '../../engine/audioEngine';
-import { ChildSpeechSession } from '../../engine/speechEngine';
+import { ChildSpeechSession, formatMicErrorZh } from '../../engine/speechEngine';
 import { PipiMascot, PipiMood } from '../PipiMascot';
 import { SingingBluebird } from '../SingingBluebird';
 import { SceneBackdrop } from '../SceneBackdrop';
@@ -126,18 +126,19 @@ export const SpeakGame: React.FC<SpeakGameProps> = ({
       targetWords: [currentWord.word, ...currentWord.word.split(' ')],
       timeoutMs: 4200,
       onMicReady: () => {
+        // Ding already played cleanly before capture started inside ChildSpeechSession!
         setMicPhase('listening');
-        audioEngine.playMicReadyDing();
+      },
+      onInterrupted: () => {
+        setVolume(0);
+        setMicPhase('ready');
+        setPipiMood('happy');
       },
       onMicError: (reason) => {
         setVolume(0);
         setMicPhase('error');
         setPipiMood('happy');
-        setMicError(
-          reason === 'denied'
-            ? '未获得麦克风权限。请在浏览器设置中允许麦克风后重试，或点击「听示范继续」。'
-            : '当前设备不支持麦克风，请点击「听示范继续」。'
-        );
+        setMicError(formatMicErrorZh(reason, '点击「先听示范继续」'));
       },
       onVolume: (lvl) => setVolume(lvl),
       onResult: (matched, _transcript, heardVoice, usedAsr) => {

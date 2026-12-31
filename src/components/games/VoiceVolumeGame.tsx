@@ -4,6 +4,7 @@ import { CurriculumUnit } from '../../data/curriculum';
 import { getVolumeGameConfig } from '../../data/volumeGames';
 import { LearningEventKind } from '../../store/useAppStore';
 import { audioEngine } from '../../engine/audioEngine';
+import { classifyMicError, formatMicErrorZh } from '../../engine/speechEngine';
 import { PipiMascot } from '../PipiMascot';
 import { SceneBackdrop } from '../SceneBackdrop';
 import { ParticleBurst, BurstEvent } from '../ParticleBurst';
@@ -40,6 +41,7 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
   const rafRef = useRef<number | null>(null);
   const progressRef = useRef(0);
   const lastTsRef = useRef<number>(0);
+  const mountedRef = useRef(true);
 
   const activeWord = cfg ? (round === 'quiet' ? cfg.softWord : cfg.loudWord) : unit.words[0];
   const activePrompt = cfg ? (round === 'quiet' ? cfg.softPrompt : cfg.loudPrompt) : '';
@@ -66,6 +68,24 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
     setVolume(0);
     setTooLoudWarn(false);
   };
+
+  // Release microphone immediately if iPad goes to background or locks screen
+  useEffect(() => {
+    mountedRef.current = true;
+    const onHidden = () => {
+      if (document.hidden && streamRef.current) {
+        stopMic();
+        setMicPhase('ready');
+      }
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', onHidden);
+    return () => {
+      mountedRef.current = false;
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', onHidden);
+    };
+  }, []);
 
   useEffect(() => {
     if (!cfg) {
@@ -124,7 +144,7 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setMicPhase('error');
-      setMicError('当前设备不支持麦克风，请点击「无麦克风体验」继续。');
+      setMicError(formatMicErrorZh('unsupported', '点击「无麦克风体验」继续'));
       return;
     }
 
@@ -132,6 +152,15 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
+
+      // Play ready-ding BEFORE starting volume sampling so the ding never spikes the meter!
+      audioEngine.playMicReadyDing();
+      await new Promise((r) => setTimeout(r, 280));
+      if (!mountedRef.current || !streamRef.current) {
+        stopMic();
+        return;
+      }
+
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -143,7 +172,6 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
       src.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
       setMicPhase('listening');
-      audioEngine.playMicReadyDing();
       lastTsRef.current = performance.now();
 
       const tick = (now: number) => {
@@ -182,10 +210,10 @@ export const VoiceVolumeGame: React.FC<VoiceVolumeGameProps> = ({
         rafRef.current = requestAnimationFrame(tick);
       };
       rafRef.current = requestAnimationFrame(tick);
-    } catch {
+    } catch (err) {
       stopMic();
       setMicPhase('error');
-      setMicError('未获得麦克风权限。请在设置中允许麦克风后重试，或点击「无麦克风体验」。');
+      setMicError(formatMicErrorZh(classifyMicError(err), '点击「无麦克风体验」继续'));
     }
   };
 

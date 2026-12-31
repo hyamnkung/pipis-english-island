@@ -1,0 +1,273 @@
+import React, { useRef } from 'react';
+import { Lock, Music, Trees, Volume2, VolumeX, Shield, SkipForward } from 'lucide-react';
+import { CURRICULUM_UNITS, STAGES, CurriculumUnit, LevelType } from '../data/curriculum';
+import { audioEngine } from '../engine/audioEngine';
+import { PipiMascot } from './PipiMascot';
+import { SceneBackdrop } from './SceneBackdrop';
+
+interface HomeMapProps {
+  profileName: string;
+  profileAvatar: string;
+  completedLevels: Record<string, LevelType[]>;
+  stars: number;
+  unlockedRewardsCount: number;
+  bgmEnabled: boolean;
+  demoUnlockAll: boolean;
+  onToggleBgm: () => void;
+  onSelectUnit: (unit: CurriculumUnit) => void;
+  onOpenTreehouse: () => void;
+  onOpenSongBox: () => void;
+  onOpenParentGate: () => void;
+  onSwitchUser: () => void;
+}
+
+const ZONE_BG: Record<string, string> = {
+  meadow: 'from-[#E6F2F8] via-[#EEF7EA] to-[#D8EED2]',
+  town: 'from-[#E6F2F8] via-[#FFF6E8] to-[#FCE6C8]',
+  forest: 'from-[#E0F2F1] via-[#E8F5E9] to-[#C8E6C9]',
+  cosmos: 'from-[#E8EAF6] via-[#F3E5F5] to-[#E1BEE7]',
+};
+
+export const HomeMap: React.FC<HomeMapProps> = ({
+  profileName,
+  profileAvatar,
+  completedLevels,
+  stars,
+  unlockedRewardsCount,
+  bgmEnabled,
+  demoUnlockAll,
+  onToggleBgm,
+  onSelectUnit,
+  onOpenTreehouse,
+  onOpenSongBox,
+  onOpenParentGate,
+  onSwitchUser,
+}) => {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Determine the next recommended unit (first unit without all 5 levels done)
+  const currentUnitId =
+    CURRICULUM_UNITS.find((u) => (completedLevels[u.id]?.length || 0) < 5)?.id ||
+    CURRICULUM_UNITS[0].id;
+
+  const isUnitUnlocked = (unit: CurriculumUnit) => {
+    if (demoUnlockAll) return true;
+    if (unit.free) return true;
+    const prev = CURRICULUM_UNITS.find((u) => u.unitNumber === unit.unitNumber - 1);
+    return prev ? (completedLevels[prev.id]?.length || 0) >= 5 : false;
+  };
+
+  const scrollToStage = (stageIdx: number) => {
+    audioEngine.playClick();
+    if (!scrollRef.current) return;
+    const targetX = stageIdx * 920;
+    scrollRef.current.scrollTo({ left: targetX, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#E6F2F8]">
+      {/* Top Floating HUD (Edge-safe for iPad) */}
+      <div className="pointer-events-none absolute top-4 right-5 left-5 z-30 flex items-center justify-between">
+        {/* Top-Left: Active Learner Switcher + Parental Gate */}
+        <div className="pointer-events-auto flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onSwitchUser}
+            className="jelly-btn flex h-13 items-center gap-2 rounded-full border-4 border-white bg-[#FFF8E1] px-4 text-sm font-black text-[#3E3A35] shadow-md"
+            title="切换学习用户"
+          >
+            <span className="text-xl">{profileAvatar}</span>
+            <span className="max-w-[90px] truncate">{profileName}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playClick();
+              onOpenParentGate();
+            }}
+            className="jelly-btn flex h-13 items-center gap-2 rounded-full border-4 border-white bg-white/90 px-4 text-sm font-extrabold text-[#7A7267] shadow-md"
+            title="Parent Portal"
+          >
+            <Shield className="h-5 w-5 text-[#4FC3F7]" />
+            <span className="hidden sm:inline">Parents</span>
+          </button>
+        </div>
+
+        {/* Center: Stage Quick Jump Pills */}
+        <div className="pointer-events-auto flex items-center gap-2 rounded-full border-4 border-white bg-white/85 p-1.5 shadow-md backdrop-blur-sm">
+          {STAGES.map((st, idx) => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => scrollToStage(idx)}
+              className="jelly-btn flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-black text-white shadow-sm"
+              style={{ backgroundColor: st.color }}
+            >
+              <span>L{st.id}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Top-Right: Stars + BGM Toggle */}
+        <div className="pointer-events-auto flex items-center gap-3">
+          <div className="flex h-13 items-center gap-2 rounded-full border-4 border-white bg-[#FFF8E1] px-4 text-xl font-black text-[#3E3A35] shadow-md">
+            <span>⭐</span>
+            <span>{stars}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => audioEngine.nextBgmTrack()}
+            className="jelly-btn flex h-13 w-13 items-center justify-center rounded-full border-4 border-white bg-white/90 text-[#4FC3F7] shadow-md"
+            title="Switch Music Track"
+            aria-label="Next song"
+          >
+            <SkipForward className="h-6 w-6" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleBgm}
+            className="jelly-btn flex h-13 w-13 items-center justify-center rounded-full border-4 border-white bg-white/90 text-[#FF8A65] shadow-md"
+            aria-label="Toggle music"
+          >
+            {bgmEnabled ? <Volume2 className="h-6 w-6" /> : <VolumeX className="h-6 w-6 text-[#9E9E9E]" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Horizontal Scrollable Storybook Island World */}
+      <div
+        ref={scrollRef}
+        className="no-scrollbar flex h-full w-full flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
+      >
+        {STAGES.map((stage) => {
+          const stageUnits = CURRICULUM_UNITS.filter((u) => u.stage === stage.id);
+          return (
+            <section
+              key={stage.id}
+              className="relative flex h-full min-w-[940px] flex-shrink-0 snap-start flex-col justify-center overflow-hidden px-12 pt-16 pb-20"
+            >
+              <SceneBackdrop zone={stage.zone} />
+
+              {/* Stage Banner */}
+              <div className="relative z-10 mb-9 flex items-center gap-3">
+                <span
+                  className="rounded-full border-4 border-white px-5 py-1.5 text-lg font-black text-white shadow-lg"
+                  style={{ backgroundColor: stage.color }}
+                >
+                  {stage.name}
+                </span>
+              </div>
+
+              {/* Winding Island Path (2 rows of 3 alternating nodes) */}
+              <div className="relative z-10 grid grid-cols-3 gap-x-10 gap-y-8">
+                {stageUnits.map((unit, idx) => {
+                  const doneCount = completedLevels[unit.id]?.length || 0;
+                  const unlocked = isUnitUnlocked(unit);
+                  const isCurrent = unit.id === currentUnitId;
+                  const offsetY = idx % 2 === 1 ? 'translate-y-5' : '-translate-y-2';
+
+                  return (
+                    <div key={unit.id} className={`relative flex flex-col items-center ${offsetY}`}>
+                      {/* Pipi stands next to the active recommended unit */}
+                      {isCurrent && (
+                        <div className="pointer-events-none absolute -top-9 -left-10 z-20">
+                          <PipiMascot mood="happy" size={78} />
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.unlock();
+                          if (!unlocked) {
+                            audioEngine.playGentleBoing();
+                            audioEngine.speak('Finish the island before this, or ask parents to unlock!');
+                            return;
+                          }
+                          audioEngine.playPop();
+                          onSelectUnit(unit);
+                        }}
+                        className={`jelly-btn relative flex h-32 w-48 flex-col items-center justify-center rounded-[2.2rem] border-6 shadow-xl transition-all ${
+                          unlocked
+                            ? isCurrent
+                              ? 'border-[#FFD54F] bg-white animate-breathe ring-6 ring-[#FFD54F]/40'
+                              : 'border-white bg-white/95'
+                            : 'border-white/60 bg-white/55 opacity-75'
+                        }`}
+                      >
+                        {/* Unit Number Pill */}
+                        <span
+                          className="absolute -top-3.5 left-4 rounded-full border-2 border-white px-2.5 py-0.5 text-xs font-black text-white shadow"
+                          style={{ backgroundColor: unlocked ? unit.themeColor : '#9E9E9E' }}
+                        >
+                          #{unit.unitNumber}
+                        </span>
+
+                        {!unlocked ? (
+                          <Lock className="h-10 w-10 text-[#9E9E9E]" />
+                        ) : (
+                          <span className="text-5xl drop-shadow-sm">{unit.icon}</span>
+                        )}
+
+                        <span className="mt-1.5 text-base font-black text-[#3E3A35]">
+                          {unit.title}
+                        </span>
+
+                        {/* 5-dot micro-loop progress */}
+                        <div className="mt-1.5 flex items-center gap-1.5">
+                          {[0, 1, 2, 3, 4].map((dot) => (
+                            <span
+                              key={dot}
+                              className={`h-2.5 w-2.5 rounded-full ${
+                                dot < doneCount ? 'bg-[#FFD54F]' : 'bg-[#E0D8CC]'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {/* Bottom Floating Navigation Dock (Safe from iPad Home Indicator >= 24px) */}
+      <div className="pointer-events-none absolute right-6 bottom-6 left-6 z-30 flex items-end justify-between">
+        {/* Bottom-Left: My Treehouse */}
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.unlock();
+            audioEngine.playPop();
+            onOpenTreehouse();
+          }}
+          className="pointer-events-auto jelly-btn relative flex h-20 items-center gap-3 rounded-full border-4 border-white bg-[#81C784] px-6 text-xl font-black text-white shadow-xl"
+        >
+          <Trees className="h-8 w-8" />
+          <span>Treehouse</span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFD54F] text-sm font-black text-[#3E3A35]">
+            {unlockedRewardsCount}
+          </span>
+        </button>
+
+        {/* Bottom-Right: Song & Chant Box */}
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.unlock();
+            audioEngine.playPop();
+            onOpenSongBox();
+          }}
+          className="pointer-events-auto jelly-btn flex h-20 items-center gap-3 rounded-full border-4 border-white bg-[#FF8A65] px-6 text-xl font-black text-white shadow-xl"
+        >
+          <Music className="h-8 w-8" />
+          <span>Songs</span>
+        </button>
+      </div>
+    </div>
+  );
+};

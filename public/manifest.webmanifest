@@ -1,0 +1,18 @@
+{
+  "name": "Pipi's English Island — 皮皮英语岛",
+  "short_name": "Pipi Island",
+  "description": "Game-based English immersion and language sense app for 4-5 year old kindergarteners on iPad.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#FAF6EE",
+  "theme_color": "#FF8A65",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
